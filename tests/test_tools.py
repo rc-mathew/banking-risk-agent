@@ -51,6 +51,4 @@ def test_tool_errors_are_raised_not_returned():
 def test_reports_which_servers_exist():
     assert tools.is_built("credit")
     assert tools.params("credit").args == ["-m", "risk_agent.credit.server"]
-    assert tools.is_built("fraud")
-    assert tools.is_built("categoriser")
-    assert not tools.is_built("policy")  # update as each model is copied in
+    assert all(tools.is_built(name) for name in tools.SERVERS)

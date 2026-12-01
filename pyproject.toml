@@ -22,6 +22,13 @@ dependencies = [
     "joblib",
     # Fraud model (transformer exported to ONNX; no PyTorch needed to serve it).
     "onnxruntime>=1.17",
+    # Policy RAG (src/policy_rag/, copied from agentic-lending-policy-rag).
+    "google-genai>=1.50",
+    "sentence-transformers>=3.0",
+    "qdrant-client>=1.12",
+    "rank-bm25>=0.2",
+    "langsmith>=0.2",
+    "pydantic>=2.7",
 ]
 
 [project.optional-dependencies]
