@@ -20,6 +20,8 @@ dependencies = [
     "pandas",
     "numpy",
     "joblib",
+    # Fraud model (transformer exported to ONNX; no PyTorch needed to serve it).
+    "onnxruntime>=1.17",
 ]
 
 [project.optional-dependencies]

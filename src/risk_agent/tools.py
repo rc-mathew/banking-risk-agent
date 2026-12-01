@@ -40,11 +40,15 @@ async def _list(target) -> list[str]:
         return [t.name for t in (await client.list_tools()).tools]
 
 
-async def _call(target, tool: str, arguments: dict) -> dict:
+async def _call(target, tool: str, arguments: dict) -> dict | list:
     async with Client(target) as client:
         result = await client.call_tool(tool, arguments)
     if getattr(result, "is_error", False):
         raise RuntimeError(f"MCP tool {tool} failed: {result.content[0].text}")
+    # A list return is split into one text block per item but arrives whole, wrapped as
+    # {"result": [...]}, in structured_content. A plain dict return has no structured_content.
+    if result.structured_content is not None:
+        return result.structured_content["result"]
     return json.loads(result.content[0].text)
 
 
@@ -55,5 +59,5 @@ def list_tools(server) -> list[str]:
     return asyncio.run(_list(params(server) if isinstance(server, str) else server))
 
 
-def call_tool(server, tool: str, arguments: dict) -> dict:
+def call_tool(server, tool: str, arguments: dict) -> dict | list:
     return asyncio.run(_call(params(server) if isinstance(server, str) else server, tool, arguments))

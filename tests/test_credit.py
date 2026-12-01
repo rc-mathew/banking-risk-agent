@@ -32,3 +32,8 @@ def test_score_over_mcp_matches_the_scorer(scorer):
 def test_bad_input_is_returned_as_an_error_not_a_score():
     result = call_tool(server, "score_customer", {"features": {"income": 1}})
     assert result == {"error": "unknown features: income"}
+
+
+def test_risk_bands_come_back_whole():
+    bands = call_tool(server, "risk_bands", {})
+    assert [b["band"] for b in bands] == ["Very High", "High", "Medium", "Low"]

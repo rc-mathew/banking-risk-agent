@@ -21,8 +21,26 @@ def boom() -> dict:
 
 
 def test_lists_and_calls_tools_in_process():
-    assert set(tools.list_tools(fake)) == {"echo", "boom"}
+    assert set(tools.list_tools(fake)) == {"echo", "boom", "ids", "rows"}
     assert tools.call_tool(fake, "echo", {"x": 21}) == {"doubled": 42}
+
+
+@fake.tool()
+def ids(n: int) -> list[int]:
+    """The first n ids."""
+    return list(range(n))
+
+
+@fake.tool()
+def rows(n: int) -> list[dict]:
+    """n dict rows."""
+    return [{"i": i} for i in range(n)]
+
+
+@pytest.mark.parametrize("n", [0, 1, 3])
+def test_list_results_come_back_whole(n):
+    assert tools.call_tool(fake, "ids", {"n": n}) == list(range(n))
+    assert tools.call_tool(fake, "rows", {"n": n}) == [{"i": i} for i in range(n)]
 
 
 def test_tool_errors_are_raised_not_returned():
@@ -33,4 +51,5 @@ def test_tool_errors_are_raised_not_returned():
 def test_reports_which_servers_exist():
     assert tools.is_built("credit")
     assert tools.params("credit").args == ["-m", "risk_agent.credit.server"]
-    assert not tools.is_built("fraud")  # update as each model is copied in
+    assert tools.is_built("fraud")
+    assert not tools.is_built("categoriser")  # update as each model is copied in
