@@ -52,4 +52,5 @@ def test_reports_which_servers_exist():
     assert tools.is_built("credit")
     assert tools.params("credit").args == ["-m", "risk_agent.credit.server"]
     assert tools.is_built("fraud")
-    assert not tools.is_built("categoriser")  # update as each model is copied in
+    assert tools.is_built("categoriser")
+    assert not tools.is_built("policy")  # update as each model is copied in

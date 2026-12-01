@@ -6,7 +6,7 @@ A multi-agent credit and fraud risk assistant. A LangGraph coordinator reviews l
 |---|---|---|---|
 | `credit` | XGBoost credit-risk model | [Bank_GoodCredit_Credit_Risk](https://github.com/rc-mathew/Bank_GoodCredit_Credit_Risk) | Serving |
 | `fraud` | Transformer + GNN fraud ensemble | [deep-learning-fraud-detection](https://github.com/rc-mathew/deep-learning-fraud-detection) | Serving (1,000-transaction demo sample only) |
-| `categoriser` | QLoRA transaction categoriser | [upi-transaction-categoriser-qlora](https://github.com/rc-mathew/upi-transaction-categoriser-qlora) | Not copied in yet |
+| `categoriser` | QLoRA transaction categoriser | [upi-transaction-categoriser-qlora](https://github.com/rc-mathew/upi-transaction-categoriser-qlora) | Serving (needs Ollama with `upi-categoriser`) |
 | `policy` | Agentic lending-policy RAG | [agentic-lending-policy-rag](https://github.com/rc-mathew/agentic-lending-policy-rag) | Not copied in yet |
 
 Each model's serving code is copied into `src/risk_agent/<name>/`, so this one repo runs the whole agent. Training stays in the original repos; fix a model there, then copy the change here.
