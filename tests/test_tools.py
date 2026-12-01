@@ -30,14 +30,7 @@ def test_tool_errors_are_raised_not_returned():
         tools.call_tool(fake, "boom", {})
 
 
-def test_server_launch_uses_the_model_repo(tmp_path, monkeypatch):
-    monkeypatch.setattr(tools, "REPOS_DIR", tmp_path)
-    with pytest.raises(FileNotFoundError, match="RISK_AGENT_REPOS"):
-        tools.params("credit")
-    repo = tmp_path / "Bank_GoodCredit_Credit_Risk"
-    (repo / "src" / "agent").mkdir(parents=True)
-    assert tools.server_file("credit") is None
-    (repo / "src" / "agent" / "mcp_server.py").touch()
-    assert tools.server_file("credit") == repo / "src" / "agent" / "mcp_server.py"
-    p = tools.params("credit")
-    assert p.cwd == str(repo) and p.args == ["-m", "src.agent.mcp_server"]
+def test_reports_which_servers_exist():
+    assert tools.is_built("credit")
+    assert tools.params("credit").args == ["-m", "risk_agent.credit.server"]
+    assert not tools.is_built("fraud")  # update as each model is copied in

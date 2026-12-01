@@ -1,15 +1,14 @@
 """Start each model's MCP server and list its tools.  Run:  python scripts/check_tools.py
 
-No LLM calls. A server that is not written yet is reported, not treated as an error.
+No LLM calls. A server that is not copied in yet is reported, not treated as an error.
 """
 
-from risk_agent.tools import REPOS_DIR, SERVERS, list_tools, server_file
+from risk_agent.tools import SERVERS, is_built, list_tools
 
-print(f"Repos folder: {REPOS_DIR}")
 ok = True
-for name, (repo, module) in SERVERS.items():
-    if server_file(name) is None:
-        print(f"  {name:<12} not built yet ({repo}: {module})")
+for name, module in SERVERS.items():
+    if not is_built(name):
+        print(f"  {name:<12} not built yet ({module})")
         continue
     try:
         print(f"  {name:<12} {', '.join(list_tools(name))}")

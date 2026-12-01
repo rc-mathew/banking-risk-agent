@@ -14,6 +14,12 @@ dependencies = [
     "mcp>=2,<3",
     "langgraph>=1.0",
     "python-dotenv>=1.0",
+    # Credit model. It was pickled with scikit-learn 1.9; stay on that minor version.
+    "scikit-learn>=1.9,<1.10",
+    "xgboost>=3,<4",
+    "pandas",
+    "numpy",
+    "joblib",
 ]
 
 [project.optional-dependencies]

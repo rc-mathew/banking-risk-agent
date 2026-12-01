@@ -1,57 +1,38 @@
 """The four model servers and a client to call them over MCP.
 
-Each model stays in its own repo and its own virtual environment, and serves itself over stdio
-MCP. This repo only knows how to start each server. That keeps PyTorch, ONNX, Qdrant and XGBoost
-out of one environment on an 8 GB laptop, and the agent sees the models exactly as any MCP host would.
+Each model is copied into this repo (src/risk_agent/<name>/) and serves itself over stdio MCP,
+so one clone and one venv run the whole agent. The agent sees the models exactly as any MCP
+host would.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
-from pathlib import Path
+from importlib.util import find_spec
 
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
-# The four project repos are cloned side by side (e.g. D:\AI-Portfolio\<repo>).
-REPOS_DIR = Path(os.getenv("RISK_AGENT_REPOS", Path(__file__).resolve().parents[3]))
-
-# name: (repo folder, module that runs the MCP server over stdio)
+# name: module that runs the MCP server over stdio
 SERVERS = {
-    "credit": ("Bank_GoodCredit_Credit_Risk", "src.agent.mcp_server"),
-    "fraud": ("deep-learning-fraud-detection", "fraud_dl.mcp_server"),
-    "categoriser": ("upi-transaction-categoriser-qlora", "categoriser.mcp_server"),
-    "policy": ("agentic-lending-policy-rag", "policy_rag.mcp_server"),
+    "credit": "risk_agent.credit.server",
+    "fraud": "risk_agent.fraud.server",
+    "categoriser": "risk_agent.categoriser.server",
+    "policy": "risk_agent.policy.server",
 }
 
 
-def _python(repo: Path) -> str:
-    """The repo's own venv if it has one, else this interpreter."""
-    for exe in (repo / ".venv" / "Scripts" / "python.exe", repo / ".venv" / "bin" / "python"):
-        if exe.exists():
-            return str(exe)
-    return sys.executable
-
-
-def server_file(name: str) -> Path | None:
-    """Where the server module lives, or None if it is not written yet."""
-    repo, module = SERVERS[name]
-    rel = Path(*module.split(".")).with_suffix(".py")
-    for path in (REPOS_DIR / repo / rel, REPOS_DIR / repo / "src" / rel):
-        if path.exists():
-            return path
-    return None
+def is_built(name: str) -> bool:
+    try:
+        return find_spec(SERVERS[name]) is not None
+    except ModuleNotFoundError:  # the model's package is not copied in yet
+        return False
 
 
 def params(name: str) -> StdioServerParameters:
-    repo, module = SERVERS[name]
-    path = REPOS_DIR / repo
-    if not path.is_dir():
-        raise FileNotFoundError(f"{name}: no repo at {path} (set RISK_AGENT_REPOS)")
-    return StdioServerParameters(command=_python(path), args=["-m", module], cwd=str(path))
+    return StdioServerParameters(command=sys.executable, args=["-m", SERVERS[name]])
 
 
 async def _list(target) -> list[str]:
