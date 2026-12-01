@@ -2,6 +2,7 @@
 RAG project's own tests; the MCP server runs in-process."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,6 +32,21 @@ def fake_gemini(monkeypatch, script):
 @pytest.fixture(autouse=True)
 def no_real_retriever(monkeypatch):
     monkeypatch.setattr(policy, "retriever", FakeRetriever)
+    monkeypatch.setattr(policy, "settings", SimpleNamespace(gemini_api_key="test"))
+
+
+def test_missing_key_is_a_clear_error(monkeypatch):
+    monkeypatch.setattr(policy, "settings", SimpleNamespace(gemini_api_key=""))
+    out = call_tool(policy.server, "ask_policy", {"question": "What is the LTV cap?"})
+    assert "GEMINI_API_KEY is empty" in out["error"]
+
+
+def test_model_failure_returns_the_reason(monkeypatch):
+    def quota(*a, **kw):
+        raise RuntimeError("429 RESOURCE_EXHAUSTED")
+    monkeypatch.setattr(graph_agent, "generate", quota)
+    out = call_tool(policy.server, "ask_policy", {"question": "What is the LTV cap?"})
+    assert out == {"error": "RuntimeError: 429 RESOURCE_EXHAUSTED"}
 
 
 def test_answer_comes_back_with_cited_sources(monkeypatch):

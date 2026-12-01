@@ -13,6 +13,7 @@ from functools import lru_cache
 from mcp.server.mcpserver import MCPServer
 
 from policy_rag import demo
+from policy_rag.config import settings
 
 server = MCPServer(
     name="lending-policy",
@@ -38,7 +39,12 @@ def ask_policy(question: str) -> dict:
     `claims`: each statement with the sources it cites. `answerable` is false when the
     documents do not contain the answer, or a guardrail blocked the question (`guardrail`).
     """
-    r = demo.run("graph", question, retriever())
+    if not settings.gemini_api_key:
+        return {"error": "GEMINI_API_KEY is empty: add it to .env in the banking-risk-agent folder"}
+    try:
+        r = demo.run("graph", question, retriever())
+    except Exception as e:  # noqa: BLE001 - quota, network, model download: give the agent the reason
+        return {"error": f"{type(e).__name__}: {e}"[:300]}
     return {
         "answerable": r.answerable,
         "claims": [{"text": c["text"], "sources": [r.hits[n - 1].label for n in c["sources"]]}
