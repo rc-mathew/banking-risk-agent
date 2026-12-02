@@ -29,6 +29,9 @@ from risk_agent.tools import call_tool
 
 Agent = Literal["fraud", "credit"]
 Suggestion = Literal["approve", "decline", "block", "refer"]
+# Fixed obligations to income ratio limits. Illustrative portfolio thresholds, not lending
+# policy: Indian lenders commonly cap FOIR at 50-60% of net monthly pay.
+FOIR_DECLINE, FOIR_REFER = 0.50, 0.40
 PRIORITY = ["block", "decline", "refer", "approve"]  # combine: the most severe finding wins
 DECISIONS = ("approve", "decline", "block")  # what a reviewer can decide; refer is not final
 
@@ -55,6 +58,7 @@ class CaseState(TypedDict, total=False):
     statement: list[dict]  # [{"narration": ..., "direction": "debit" | "credit"}]
     question: str  # the analyst's question, if any
     documents: list[str]  # paths of uploaded payslips and bank statements
+    requested_emi: float  # monthly EMI of the loan applied for, in rupees
     route: list[str]  # agents the case needs, checked and ordered
     ran: list[str]  # agents that actually ran
     findings: dict  # agent -> {"suggestion", "reasons"}
@@ -103,7 +107,8 @@ Tool errors:
 {errors}"""
 
 CREDIT_RULES = ("approve: Low risk band and nothing against it. decline: High or Very High band, "
-                "or a policy breach. refer: anything else.")
+                "or a policy breach, or FOIR above 50%. refer: anything else. Claim a policy check "
+                "only if the policy tool answered.")
 FRAUD_RULES = "block if the fraud model's decision is block, else approve."
 
 
@@ -118,7 +123,7 @@ def _ask(state: CaseState, prompt: str, schema: type[BaseModel]) -> tuple[BaseMo
 
 
 def _case(state: CaseState) -> str:
-    keys = ("application", "transaction_id", "statement", "question", "documents")
+    keys = ("application", "transaction_id", "statement", "question", "documents", "requested_emi")
     return json.dumps({k: state[k] for k in keys if state.get(k)}, ensure_ascii=False)
 
 
@@ -179,8 +184,32 @@ def _intake(s: dict) -> None:
     s["statement"] = (s.get("statement") or []) + rows
 
 
+def affordability(s: dict, first_doc_row: int) -> dict | None:
+    """FOIR from the documents, in code: (EMIs already paid + the EMI applied for) / net pay.
+    Existing EMIs are statement debits that the categoriser labels "Loan EMI", with the amounts
+    read from the documents. None when no EMI was applied for."""
+    if not s.get("requested_emi"):
+        return None
+    slips = sorted((d["payslip"] for d in s["results"].get("intake", []) if d.get("payslip")),
+                   key=lambda p: p["pay_month"])
+    if not slips:
+        return {"error": "no payslip, so no affordability check"}
+    net = slips[-1]["net_monthly_pay"]  # the latest month
+    doc_rows = [r for d in s["results"].get("intake", []) for r in d.get("rows", [])]
+    labels = s["results"].get("categoriser", {}).get("rows", [])[first_doc_row:]
+    # shortcut: assumes the statements cover one month; divide by months once they cover more.
+    emis = sum(r["amount"] for r, lab in zip(doc_rows, labels)
+               if r["direction"] == "debit" and lab.get("category") == "Loan EMI")
+    if doc_rows and len(labels) < len(doc_rows):
+        return {"error": "statement lines not all labelled, so EMIs are unknown"}
+    return {"net_monthly_pay": net, "existing_emis": emis,
+            "requested_emi": s["requested_emi"],
+            "foir": round((emis + s["requested_emi"]) / net, 3) if net > 0 else None}
+
+
 def credit_agent(state: CaseState) -> dict:
     s = dict(state)
+    first_doc_row = len(s.get("statement") or [])
     if s.get("documents"):
         _intake(s)
     if s.get("application"):
@@ -188,12 +217,17 @@ def credit_agent(state: CaseState) -> dict:
     plan, update = _ask(s, CREDIT_PLAN_PROMPT.format(
         case=_case(s), score=json.dumps(s["results"].get("credit"))), CreditPlan)
     s.update(update)
-    if plan.use_statement and s.get("statement"):
+    has_doc_rows = len(s.get("statement") or []) > first_doc_row
+    if (plan.use_statement or (has_doc_rows and s.get("requested_emi"))) and s.get("statement"):
         s.update(_tool(s, "categoriser", "categoriser", "categorise_transactions",
                        {"transactions": s["statement"]}))
     if plan.policy_question.strip():
         s.update(_tool(s, "policy", "policy", "ask_policy", {"question": plan.policy_question}))
-    f, update = _finding(s, "credit", CREDIT_RULES, ["intake", "credit", "categoriser", "policy"])
+    afford = affordability(s, first_doc_row)
+    if afford is not None:
+        s["results"] = {**s["results"], "affordability": afford}
+    f, update = _finding(s, "credit", CREDIT_RULES,
+                         ["intake", "credit", "categoriser", "policy", "affordability"])
     s.update(update)
     rec, reasons = f.suggestion, f.reasons
     band = s["results"].get("credit", {}).get("risk_band")
@@ -205,8 +239,19 @@ def credit_agent(state: CaseState) -> dict:
         rec, reasons = "refer", reasons + [f"Tool failed: {', '.join(used)} (hard rule)."]
     elif band is None and rec in ("approve", "decline"):
         rec, reasons = "refer", reasons + ["No credit score, so no credit decision (hard rule)."]
-    elif band == "Medium" and rec != "refer":
-        rec, reasons = "refer", reasons + ["Medium risk band: a human decides (hard rule)."]
+    else:
+        foir = (afford or {}).get("foir")
+        if afford and "error" in afford and rec == "approve":
+            rec, reasons = "refer", reasons + [f"Affordability: {afford['error']} (hard rule)."]
+        elif foir is not None and foir > FOIR_DECLINE and rec != "decline":
+            rec, reasons = "decline", reasons + [
+                f"FOIR {foir:.0%} is above {FOIR_DECLINE:.0%} (hard rule)."]
+        elif foir is not None and foir > FOIR_REFER and rec == "approve":
+            rec, reasons = "refer", reasons + [
+                f"FOIR {foir:.0%} is above {FOIR_REFER:.0%}: a human decides (hard rule)."]
+        foir_declined = foir is not None and foir > FOIR_DECLINE
+        if band == "Medium" and rec != "refer" and not foir_declined:
+            rec, reasons = "refer", reasons + ["Medium risk band: a human decides (hard rule)."]
     return {"results": s["results"], "errors": s["errors"], "llm_calls": s["llm_calls"],
             "statement": s.get("statement"),
             "ran": state["ran"] + ["credit"],

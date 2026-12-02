@@ -22,7 +22,8 @@ CASES = {
     "documents": {"case_id": "docs-1", "application": {"feature_7": 104000},
                   "documents": ["evals/documents/payslip_nimbus_nov.png",
                                 "evals/documents/statement_deccan_nov.png"],
-                  "question": "The applicant wants a home loan with an EMI of Rs 28,400."},
+                  "question": "The applicant wants a home loan with an EMI of Rs 28,400.",
+                  "requested_emi": 28400},
 }
 
 out = run(CASES[sys.argv[1] if len(sys.argv) > 1 else "loan"])

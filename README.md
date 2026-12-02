@@ -16,7 +16,7 @@ Each model's serving code is copied into `src/risk_agent/<name>/` (the policy RA
 1. **Route.** Gemini sends the case to the Fraud agent, the Credit agent or both; code checks the route (an agent needs its input) and runs fraud first.
 2. **Fraud agent.** Scores the transaction; its suggestion is the model's decision. A block skips the Credit agent.
 3. **Credit agent.** Reads any uploaded payslips and bank statements with Gemini Vision (fields checked: gross minus deductions must equal net pay), scores the applicant, then chooses whether to label the statement and which lending-policy question to ask, and writes a finding.
-4. **Combine.** Fixed rules, no LLM: block > decline > refer > approve. Hard rules: a Medium band, a missing credit score, a failed tool or a document that does not add up means refer.
+4. **Combine.** Fixed rules, no LLM: block > decline > refer > approve. Hard rules: a Medium band, a missing credit score, a failed tool or a document that does not add up means refer. Affordability is computed in code from the documents: FOIR = (EMIs on the statement + the EMI applied for) / net pay; above 50% declines, above 40% refers (illustrative thresholds, not lending policy).
 5. **Human review.** Approvals finish on their own. Declines, blocks and referrals pause until an analyst decides; a decision that differs from the agent's needs a reason.
 6. **Record.** Every finished case goes to a SQLite case log (`data/cases.db`) with who decided and why; past decisions on the same applicant or transaction are shown to the reviewer.
 

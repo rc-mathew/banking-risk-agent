@@ -222,3 +222,52 @@ def test_a_document_that_does_not_add_up_means_refer(fake, monkeypatch):
     loan(script, LOW, "approve")
     out = co.run({"application": APP, "documents": ["p.png"]})
     assert out["recommendation"] == "refer" and "intake" in out["errors"]
+
+
+# --- affordability (FOIR) ------------------------------------------------------------------
+
+PAYSLIP = {"file": "p.png", "kind": "payslip", "rows": [], "issues": [], "cached": True,
+           "payslip": {"employer": "Nimbus", "pay_month": "2026-11", "gross_monthly_pay": 85000,
+                       "deductions_total": 9850, "net_monthly_pay": 75150}}
+STATEMENT = {"file": "s.png", "kind": "bank_statement", "payslip": None, "issues": [],
+             "cached": True, "rows": [
+                 {"date": "2026-11-01", "narration": "NEFT/CR/SALARY", "direction": "credit",
+                  "amount": 75150.0},
+                 {"date": "2026-11-03", "narration": "NACH/DR/HOME LOAN EMI", "direction": "debit",
+                  "amount": 28400.0}]}
+LABELS = {"rows": [{"category": "Salary"}, {"category": "Loan EMI"}], "truncated": False}
+
+
+def docs_case(script, monkeypatch, docs, llm_says="approve", band=LOW):
+    by_name = {d["file"]: d for d in docs}
+    monkeypatch.setattr(co, "read_document", lambda p: by_name[p])
+    script.update(Route={"agents": ["credit"], "why": "docs"}, CreditPlan=NO_EXTRA,
+                  Finding=finding(llm_says), tools={"credit": band, "categoriser": LABELS})
+
+
+@pytest.mark.parametrize("emi,expected,foir", [(28400, "decline", 0.756), (5000, "approve", 0.444),
+                                               (1000, "approve", 0.391)])
+def test_foir_from_documents(fake, monkeypatch, emi, expected, foir):
+    script, calls = fake
+    docs_case(script, monkeypatch, [PAYSLIP, STATEMENT])
+    out = co.run({"application": APP, "documents": ["p.png", "s.png"], "requested_emi": emi})
+    afford = out["results"]["affordability"]
+    assert afford["existing_emis"] == 28400 and afford["foir"] == foir
+    assert ("categoriser", "categorise_transactions") in [c[:2] for c in calls]  # always labelled
+    want = {"decline": "decline", "approve": "refer" if foir > 0.40 else "approve"}[expected]
+    assert out["recommendation"] == want
+
+
+def test_no_payslip_means_no_affordability_approval(fake, monkeypatch):
+    script, _ = fake
+    docs_case(script, monkeypatch, [STATEMENT])
+    out = co.run({"application": APP, "documents": ["s.png"], "requested_emi": 5000})
+    assert out["recommendation"] == "refer" and "no payslip" in out["reasons"][-1]
+
+
+def test_foir_decline_beats_medium_band_referral(fake, monkeypatch):
+    script, _ = fake
+    docs_case(script, monkeypatch, [PAYSLIP, STATEMENT], band={"probability": 0.07,
+                                                               "risk_band": "Medium"})
+    out = co.run({"application": APP, "documents": ["p.png", "s.png"], "requested_emi": 28400})
+    assert out["recommendation"] == "decline"
