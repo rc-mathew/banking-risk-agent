@@ -32,6 +32,10 @@ Suggestion = Literal["approve", "decline", "block", "refer"]
 # Fixed obligations to income ratio limits. Illustrative portfolio thresholds, not lending
 # policy: Indian lenders commonly cap FOIR at 50-60% of net monthly pay.
 FOIR_DECLINE, FOIR_REFER = 0.50, 0.40
+# A model "allow" goes to a human when the card, device or email + address was already used by
+# this many known frauds. On the demo sample: refers 43 of the 75 frauds the model allows, and
+# 26 of 636 allowed legitimate transactions (4.1%).
+GRAPH_REFER = 2
 PRIORITY = ["block", "decline", "refer", "approve"]  # combine: the most severe finding wins
 DECISIONS = ("approve", "decline", "block")  # what a reviewer can decide; refer is not final
 
@@ -109,7 +113,8 @@ Tool errors:
 CREDIT_RULES = ("approve: Low risk band and nothing against it. decline: High or Very High band, "
                 "or a policy breach, or FOIR above 50%. refer: anything else. Claim a policy check "
                 "only if the policy tool answered.")
-FRAUD_RULES = "block if the fraud model's decision is block, else approve."
+FRAUD_RULES = ("block if the fraud model's decision is block, else approve. Use fraud_links "
+               "(earlier transactions sharing the card, device or email + address) as evidence.")
 
 
 @traceable(run_type="llm", name="gemini", process_outputs=llm_outputs)
@@ -157,13 +162,21 @@ def route(state: CaseState) -> dict:
 
 
 def fraud_agent(state: CaseState) -> dict:
-    s = {**state, **_tool(state, "fraud", "fraud", "score_transaction",
-                          {"transaction_id": state["transaction_id"]})}
-    f, update = _finding(s, "fraud", FRAUD_RULES, ["fraud"])
+    tid = {"transaction_id": state["transaction_id"]}
+    s = {**state, **_tool(state, "fraud", "fraud", "score_transaction", tid)}
+    s.update(_tool(s, "fraud_links", "fraud", "fraud_links", tid))
+    f, update = _finding(s, "fraud", FRAUD_RULES, ["fraud", "fraud_links"])
     model = s["results"].get("fraud", {}).get("decision")
     suggestion = "block" if model == "block" else ("approve" if model == "allow" else "refer")
     reasons = f.reasons if f.suggestion == suggestion else f.reasons + [
         f"Fraud model decision: {model or 'unavailable'} (hard rule)."]
+    linked = s["results"].get("fraud_links", {}).get("linked", {})
+    hits = {k: v["known_frauds"] for k, v in linked.items()
+            if isinstance(v, dict) and v.get("known_frauds", 0) >= GRAPH_REFER}
+    if suggestion == "approve" and hits:
+        suggestion = "refer"
+        reasons = reasons + [(f"Model allows it, but its {', '.join(hits)} was used by known "
+                              f"frauds ({', '.join(map(str, hits.values()))}) (hard rule).")]
     return {**update, "results": s["results"], "errors": s["errors"],
             "ran": state["ran"] + ["fraud"],
             "findings": {**state["findings"], "fraud": {"suggestion": suggestion,

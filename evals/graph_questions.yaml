@@ -1,0 +1,48 @@
+# Week 16 gate: 10 fraud-ring questions. Run: python scripts/eval_graph.py
+#
+# expect.query: the graph query the question needs (linked or ring, with hops).
+# expect.field: where the true number is in that query's result; the eval reads it from the graph.
+# A question passes when the query is right, the answer states the true number, and every cited
+# transaction ID comes from the result.
+
+questions:
+  - id: g01-card-history
+    transaction_id: 3496532
+    question: "How many earlier transactions used this transaction's card, and how many were fraud?"
+    expect: {query: linked, field: card.known_frauds}
+  - id: g02-device-fraud
+    transaction_id: 3499702
+    question: "Has the device behind this transaction been used for fraud before? How many times?"
+    expect: {query: linked, field: device.known_frauds}
+  - id: g03-device-velocity
+    transaction_id: 3496532
+    question: "How many transactions came from this device in the 24 hours before this one?"
+    expect: {query: linked, field: device.in_last_24h}
+  - id: g04-ring-frauds
+    transaction_id: 3506846
+    question: "How many known frauds are in the wider network around this transaction?"
+    expect: {query: ring, hops: 2, field: known_frauds}
+  - id: g05-ring-size
+    transaction_id: 3499702
+    question: "How large is the fraud ring around this transaction within two hops?"
+    expect: {query: ring, hops: 2, field: transactions}
+  - id: g06-clean-card
+    transaction_id: 3510226
+    question: "Is this card linked to any known fraud?"
+    expect: {query: linked, field: card.known_frauds}
+  - id: g07-ring-frauds-legit
+    transaction_id: 3544847
+    question: "How many known frauds sit within two hops of this transaction?"
+    expect: {query: ring, hops: 2, field: known_frauds}
+  - id: g08-email-history
+    transaction_id: 3544847
+    question: "How many earlier transactions share this email domain and billing address?"
+    expect: {query: linked, field: email_addr.transactions}
+  - id: g09-one-hop
+    transaction_id: 3506846
+    question: "Counting only direct links, one hop away, how many transactions connect to this one?"
+    expect: {query: ring, hops: 1, field: transactions}
+  - id: g10-card-week
+    transaction_id: 3510226
+    question: "How many times was this card used in the 7 days before this transaction?"
+    expect: {query: linked, field: card.in_last_7d}

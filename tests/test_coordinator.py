@@ -20,7 +20,7 @@ def fake(monkeypatch):
 
     def call_tool(server, tool, args):
         calls.append((server, tool, args))
-        out = script["tools"][server]
+        out = script["tools"].get(f"{server}.{tool}", script["tools"].get(server))
         if isinstance(out, Exception):
             raise out
         return out
@@ -61,7 +61,7 @@ def test_fraud_block_skips_credit(fake):
                   Finding=finding("block"), tools={"fraud": BLOCK})
     out = co.run({"transaction_id": 3506846, "application": APP})
     assert out["route"] == ["fraud", "credit"] and out["ran"] == ["fraud"]
-    assert out["recommendation"] == "block" and [c[0] for c in calls] == ["fraud"]
+    assert out["recommendation"] == "block" and {c[0] for c in calls} == {"fraud"}
 
 
 def test_mixed_case_most_severe_finding_wins(fake):
@@ -271,3 +271,31 @@ def test_foir_decline_beats_medium_band_referral(fake, monkeypatch):
                                                                "risk_band": "Medium"})
     out = co.run({"application": APP, "documents": ["p.png", "s.png"], "requested_emi": 28400})
     assert out["recommendation"] == "decline"
+
+
+# --- week 16: fraud graph ------------------------------------------------------------------
+
+def links(**known_frauds):
+    return {"linked": {"transaction_id": 1, **{k: {"entity": "e", "known_frauds": n}
+                                               for k, n in known_frauds.items()}}, "ring": {}}
+
+
+@pytest.mark.parametrize("graph,expected", [(links(card=0, device=1), "approve"),
+                                            (links(card=0, device=2), "refer")])
+def test_model_allow_with_a_fraud_linked_device_goes_to_a_human(fake, graph, expected):
+    script, calls = fake
+    script.update(Route={"agents": ["fraud"], "why": "txn"}, Finding=finding("approve"),
+                  tools={"fraud": ALLOW, "fraud.fraud_links": graph})
+    out = co.run({"transaction_id": 3544847})
+    assert [c[1] for c in calls] == ["score_transaction", "fraud_links"]
+    assert out["recommendation"] == expected
+    if expected == "refer":
+        assert "device was used by known frauds (2)" in out["reasons"][-1]
+
+
+def test_graph_failure_does_not_block_the_fraud_decision(fake):
+    script, _ = fake
+    script.update(Route={"agents": ["fraud"], "why": "txn"}, Finding=finding("block"),
+                  tools={"fraud": BLOCK, "fraud.fraud_links": RuntimeError("graph missing")})
+    out = co.run({"transaction_id": 3496532})
+    assert out["recommendation"] == "block" and "fraud_links" in out["errors"]

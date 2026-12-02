@@ -22,6 +22,7 @@ dependencies = [
     "joblib",
     # Fraud model (transformer exported to ONNX; no PyTorch needed to serve it).
     "onnxruntime>=1.17",
+    "networkx>=3.0",  # fraud graph lookups
     # Policy RAG (src/policy_rag/, copied from agentic-lending-policy-rag).
     "google-genai>=1.50",
     "sentence-transformers>=3.0",
