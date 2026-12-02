@@ -1,6 +1,8 @@
-"""Coordinator: routes a case to the Fraud and Credit sub-agents, then combines their findings.
+"""Coordinator: routes a case to the Fraud and Credit sub-agents, combines their findings,
+and stops for a human on anything but an approval.
 
     route (Gemini) -> fraud agent -> credit agent -> combine (fixed rules, no LLM)
+        -> human review (pauses; skipped for approvals) -> record (SQLite audit log and memory)
 
 Gemini routes the case; code checks the route (an agent needs its input) and fixes the order
 (fraud first). If the Fraud agent blocks, the Credit agent is skipped: no lending decision on a
@@ -11,18 +13,23 @@ the case, so no LLM can invent features or transactions. Hard rules have the las
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Literal, TypedDict
 
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field
 
 from policy_rag.llm import generate
 from policy_rag.tracing import llm_outputs, traceable
+from risk_agent import memory
 from risk_agent.tools import call_tool
 
 Agent = Literal["fraud", "credit"]
 Suggestion = Literal["approve", "decline", "block", "refer"]
 PRIORITY = ["block", "decline", "refer", "approve"]  # combine: the most severe finding wins
+DECISIONS = ("approve", "decline", "block")  # what a reviewer can decide; refer is not final
 
 
 class Route(BaseModel):
@@ -54,6 +61,9 @@ class CaseState(TypedDict, total=False):
     llm_calls: int
     recommendation: str
     reasons: list[str]
+    history: list[dict]  # past decisions on the same transaction or applicant
+    review: dict  # {"decision", "reviewer", "reason"}
+    audit: dict  # the row written to the case log
 
 
 ROUTE_PROMPT = """You route a bank risk case to specialist agents.
@@ -133,7 +143,8 @@ def route(state: CaseState) -> dict:
     has = {"fraud": bool(state.get("transaction_id")),
            "credit": any(state.get(k) for k in ("application", "statement", "question"))}
     agents = [a for a in ("fraud", "credit") if a in r.agents and has[a]]  # fraud always first
-    return {**update, "route": agents, "ran": [], "findings": {}, "results": {}, "errors": {}}
+    return {**update, "route": agents, "ran": [], "findings": {}, "results": {}, "errors": {},
+            "history": memory.history(state)}
 
 
 def fraud_agent(state: CaseState) -> dict:
@@ -190,6 +201,36 @@ def combine(state: CaseState) -> dict:
     return {"recommendation": rec, "reasons": reasons}
 
 
+def human_review(state: CaseState) -> dict:
+    """Pause until an analyst decides. Declines, blocks and referrals never finish without one."""
+    packet = {k: state.get(k) for k in ("case_id", "recommendation", "reasons", "findings",
+                                         "errors", "history")}
+    message = None
+    while True:
+        answer = interrupt({**packet, "options": list(DECISIONS), "error": message})
+        decision = str(answer.get("decision", "")).strip().lower()
+        reviewer = str(answer.get("reviewer", "")).strip()
+        reason = str(answer.get("reason", "")).strip()
+        if decision not in DECISIONS:
+            message = f"decision must be one of {', '.join(DECISIONS)}"
+        elif not reviewer:
+            message = "reviewer name is required"
+        elif decision != state["recommendation"] and not reason:
+            message = "a decision that differs from the recommendation needs a reason"
+        else:
+            return {"review": {"decision": decision, "reviewer": reviewer, "reason": reason}}
+
+
+def record(state: CaseState) -> dict:
+    review = state.get("review") or {"decision": state["recommendation"], "reviewer": "auto",
+                                     "reason": ""}
+    return {"audit": memory.record(state, **review)}
+
+
+def after_combine(state: CaseState) -> str:
+    return "record" if state["recommendation"] == "approve" else "human_review"
+
+
 def after_route(state: CaseState) -> str:
     return state["route"][0] if state["route"] else "combine"
 
@@ -204,16 +245,40 @@ graph.add_node("route", route)
 graph.add_node("fraud", fraud_agent)
 graph.add_node("credit", credit_agent)
 graph.add_node("combine", combine)
+graph.add_node("human_review", human_review)
+graph.add_node("record", record)
 graph.add_edge(START, "route")
 graph.add_conditional_edges("route", after_route, ["fraud", "credit", "combine"])
 graph.add_conditional_edges("fraud", after_fraud, ["credit", "combine"])
 graph.add_edge("credit", "combine")
-graph.add_edge("combine", END)
-app = graph.compile()
+graph.add_conditional_edges("combine", after_combine, ["human_review", "record"])
+graph.add_edge("human_review", "record")
+graph.add_edge("record", END)
+# shortcut: paused cases live in this process's memory; use a SQLite checkpointer when a UI
+# must resume a review in another process (week 21).
+app = graph.compile(checkpointer=InMemorySaver())
+
+
+def _config(case_id: str, kinds: list[str] | None = None) -> dict:
+    return {"configurable": {"thread_id": case_id}, "run_name": f"case {case_id}",
+            "tags": kinds or [], "metadata": {"case_id": case_id}}
 
 
 def run(case: CaseState) -> CaseState:
-    """Run one case end to end. With LANGSMITH_TRACING=true in .env, each run is one trace."""
+    """Run one case until it finishes (approvals) or pauses for a reviewer: then the result
+    has `review_packet`. With LANGSMITH_TRACING=true in .env, each run is one trace."""
+    case = {"case_id": uuid.uuid4().hex[:8], **case}
     kinds = [k for k in ("application", "transaction_id", "statement") if case.get(k)]
-    return app.invoke(case, config={"run_name": f"case {case.get('case_id', '')}".strip(),
-                                    "tags": kinds, "metadata": {"case_id": case.get("case_id")}})
+    return _with_packet(app.invoke(case, _config(case["case_id"], kinds)))
+
+
+def review(case_id: str, decision: str, reviewer: str, reason: str = "") -> CaseState:
+    """Give the analyst's decision on a paused case. If it is not accepted, the result has a new
+    `review_packet` with `error`; otherwise the case is recorded and finished."""
+    answer = {"decision": decision, "reviewer": reviewer, "reason": reason}
+    return _with_packet(app.invoke(Command(resume=answer), _config(case_id)))
+
+
+def _with_packet(out: dict) -> dict:
+    pending = out.pop("__interrupt__", None)
+    return {**out, "review_packet": pending[0].value} if pending else out

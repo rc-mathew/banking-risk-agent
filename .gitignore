@@ -222,3 +222,6 @@ __marimo__/
 # --- project ---
 .qdrant/
 deploy/index/.lock
+
+# case log and memory (SQLite)
+data/

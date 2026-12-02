@@ -126,3 +126,71 @@ def test_empty_case_is_referred(fake):
     script.update(Route={"agents": [], "why": "nothing"})
     out = co.run({"case_id": "empty"})
     assert out["recommendation"] == "refer" and calls == [] and out["ran"] == []
+
+
+# --- week 14: human review, audit log, memory ---------------------------------------------
+
+def loan(script, credit, llm_says):
+    script.update(Route={"agents": ["credit"], "why": "loan"}, CreditPlan=NO_EXTRA,
+                  Finding=finding(llm_says), tools={"credit": credit})
+
+
+def logged(db):
+    import sqlite3
+    with sqlite3.connect(db) as con:
+        return con.execute("SELECT case_id, recommendation, decision, reviewer, reason "
+                           "FROM cases").fetchall()
+
+
+def test_approval_finishes_and_is_logged_as_auto(fake, case_db):
+    script, _ = fake
+    loan(script, LOW, "approve")
+    out = co.run({"case_id": "a1", "application": APP})
+    assert "review_packet" not in out and out["audit"]["reviewer"] == "auto"
+    assert logged(case_db) == [("a1", "approve", "approve", "auto", "")]
+
+
+def test_no_decline_without_sign_off(fake, case_db):
+    script, _ = fake
+    loan(script, HIGH, "decline")
+    out = co.run({"case_id": "d1", "application": APP})
+    assert out["review_packet"]["recommendation"] == "decline"
+    assert not case_db.exists() or logged(case_db) == []  # nothing final until a human decides
+    done = co.review("d1", "decline", "Reuben")
+    assert "review_packet" not in done and done["audit"]["decision"] == "decline"
+    assert logged(case_db) == [("d1", "decline", "decline", "Reuben", "")]
+
+
+@pytest.mark.parametrize("answer,error", [
+    (("maybe", "Reuben", ""), "decision must be one of"),
+    (("decline", "", ""), "reviewer name is required"),
+    (("approve", "Reuben", ""), "needs a reason"),
+])
+def test_bad_review_answers_are_refused(fake, answer, error):
+    script, _ = fake
+    loan(script, HIGH, "decline")
+    co.run({"case_id": "d2", "application": APP})
+    out = co.review("d2", *answer)
+    assert error in out["review_packet"]["error"]
+    done = co.review("d2", "approve", "Reuben", "Salary verified with employer")
+    assert done["audit"]["decision"] == "approve" and done["audit"]["reason"]
+
+
+def test_fraud_block_waits_for_a_human(fake):
+    script, _ = fake
+    script.update(Route={"agents": ["fraud"], "why": "txn"}, Finding=finding("block"),
+                  tools={"fraud": BLOCK})
+    out = co.run({"case_id": "f1", "transaction_id": 3496532})
+    assert out["review_packet"]["options"] == ["approve", "decline", "block"]
+
+
+def test_history_shows_past_decisions_on_the_same_applicant(fake):
+    script, _ = fake
+    loan(script, HIGH, "decline")
+    co.run({"case_id": "h1", "application": APP})
+    co.review("h1", "approve", "Reuben", "Collateral offered")
+    loan(script, HIGH, "decline")
+    out = co.run({"case_id": "h2", "application": APP})
+    past = out["review_packet"]["history"]
+    assert [(h["case_id"], h["decision"], h["reason"]) for h in past] == [
+        ("h1", "approve", "Collateral offered")]

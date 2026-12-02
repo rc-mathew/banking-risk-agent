@@ -11,14 +11,25 @@ A multi-agent credit and fraud risk assistant. A LangGraph coordinator reviews l
 
 Each model's serving code is copied into `src/risk_agent/<name>/` (the policy RAG, unchanged, into `src/policy_rag/` with its index in `deploy/index/`), so this one repo runs the whole agent. Training stays in the original repos; fix a model there, then copy the change here.
 
-Work in progress (week 12 of the build plan).
+## How a case runs
+
+1. **Route.** Gemini sends the case to the Fraud agent, the Credit agent or both; code checks the route (an agent needs its input) and runs fraud first.
+2. **Fraud agent.** Scores the transaction; its suggestion is the model's decision. A block skips the Credit agent.
+3. **Credit agent.** Scores the applicant, then chooses whether to label the statement and which lending-policy question to ask, and writes a finding.
+4. **Combine.** Fixed rules, no LLM: block > decline > refer > approve. Hard rules: a Medium band, a missing credit score or a failed tool means refer.
+5. **Human review.** Approvals finish on their own. Declines, blocks and referrals pause until an analyst decides; a decision that differs from the agent's needs a reason.
+6. **Record.** Every finished case goes to a SQLite case log (`data/cases.db`) with who decided and why; past decisions on the same applicant or transaction are shown to the reviewer.
+
+Work in progress (week 14 of the build plan).
 
 ## Setup
 
-Copy `.env.example` to `.env` and add a free Gemini API key (only the policy tool needs it).
+Copy `.env.example` to `.env` and add a free Gemini API key.
 
 ```bash
 pip install -e ".[dev]"
 pytest -q                        # offline
 python scripts/check_tools.py    # starts each model server and lists its tools
+python scripts/run_case.py loan   # one case end to end (also: fraud, statement)
+python scripts/eval_routing.py    # the 15 routing cases
 ```
