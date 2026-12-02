@@ -17,6 +17,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field
 
 from policy_rag.llm import generate
+from policy_rag.tracing import llm_outputs, traceable
 from risk_agent.tools import call_tool
 
 MAX_STEPS = 6  # tool calls per case; the plan can name each of the 4 tools at most once
@@ -92,13 +93,18 @@ Tool errors:
 {errors}"""
 
 
+@traceable(run_type="llm", name="gemini", process_outputs=llm_outputs)
+def _llm(prompt: str, schema: type[BaseModel]):
+    return generate(prompt, response_schema=schema)
+
+
 def _case(state: CaseState) -> str:
     keys = ("application", "transaction_id", "statement", "question")
     return json.dumps({k: state[k] for k in keys if state.get(k)}, ensure_ascii=False)
 
 
 def plan(state: CaseState) -> dict:
-    res = generate(PLAN_PROMPT.format(case=_case(state)), response_schema=Plan)
+    res = _llm(PLAN_PROMPT.format(case=_case(state)), Plan)
     steps, seen = [], set()
     for step in Plan.model_validate_json(res.text).steps:
         needs = TOOLS[step.tool][2]
@@ -131,7 +137,7 @@ def route(state: CaseState) -> str:
 def decide(state: CaseState) -> dict:
     prompt = DECIDE_PROMPT.format(case=_case(state), results=json.dumps(state["results"]),
                                   errors=json.dumps(state["errors"]))
-    d = Decision.model_validate_json(generate(prompt, response_schema=Decision).text)
+    d = Decision.model_validate_json(_llm(prompt, Decision).text)
     rec, reasons = d.recommendation, d.reasons
     # Hard rules, applied after the LLM and never left to it.
     if state["results"].get("fraud", {}).get("decision") == "block" and rec != "block":
@@ -155,5 +161,7 @@ app = graph.compile()
 
 
 def run(case: CaseState) -> CaseState:
-    """Run one case end to end."""
-    return app.invoke(case)
+    """Run one case end to end. With LANGSMITH_TRACING=true in .env, each run is one trace."""
+    kinds = [k for k in ("application", "transaction_id", "statement") if case.get(k)]
+    return app.invoke(case, config={"run_name": f"case {case.get('case_id', '')}".strip(),
+                                    "tags": kinds, "metadata": {"case_id": case.get("case_id")}})

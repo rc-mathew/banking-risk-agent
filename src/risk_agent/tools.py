@@ -15,6 +15,8 @@ from importlib.util import find_spec
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 
+from policy_rag.tracing import traceable
+
 # name: module that runs the MCP server over stdio
 SERVERS = {
     "credit": "risk_agent.credit.server",
@@ -59,5 +61,6 @@ def list_tools(server) -> list[str]:
     return asyncio.run(_list(params(server) if isinstance(server, str) else server))
 
 
+@traceable(run_type="tool", name="mcp_tool")
 def call_tool(server, tool: str, arguments: dict) -> dict | list:
     return asyncio.run(_call(params(server) if isinstance(server, str) else server, tool, arguments))
