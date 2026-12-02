@@ -1,0 +1,67 @@
+# True values of the synthetic sample documents. Written by scripts/make_sample_docs.py.
+payslip_nimbus_nov.png:
+  kind: payslip
+  payslip:
+    employer: Nimbus Analytics Pvt Ltd
+    pay_month: 2026-11
+    gross_monthly_pay: 85000
+    deductions_total: 9850
+    net_monthly_pay: 75150
+payslip_sahyadri_oct.pdf:
+  kind: payslip
+  payslip:
+    employer: Sahyadri Retail Ltd
+    pay_month: 2026-10
+    gross_monthly_pay: 32500
+    deductions_total: 2000
+    net_monthly_pay: 30500
+statement_deccan_nov.png:
+  kind: bank_statement
+  rows:
+  - date: '2026-11-01'
+    narration: NEFT/CR/NIMBUS ANALYTICS PVT LTD/SALARY OCT
+    direction: credit
+    amount: 75150.0
+  - date: '2026-11-03'
+    narration: NACH/DR/KAVERI HOUSING FINANCE/HOME LOAN EMI
+    direction: debit
+    amount: 28400.0
+  - date: '2026-11-05'
+    narration: UPI/DR/430112345678/SWIGGY/YESB/swiggy@ybl
+    direction: debit
+    amount: 486.0
+  - date: '2026-11-09'
+    narration: UPI/DR/430198765432/RENT RAVI K/SBIN/ravik@oksbi
+    direction: debit
+    amount: 15000.0
+  - date: '2026-11-14'
+    narration: ATM WDL/MG ROAD BENGALURU
+    direction: debit
+    amount: 5000.0
+  - date: '2026-11-21'
+    narration: UPI/CR/430155550000/MEERA M/HDFC/meera@okhdfc
+    direction: credit
+    amount: 1200.0
+statement_konkan_oct.pdf:
+  kind: bank_statement
+  rows:
+  - date: '2026-10-01'
+    narration: NEFT/CR/SAHYADRI RETAIL LTD/SALARY SEP
+    direction: credit
+    amount: 30500.0
+  - date: '2026-10-04'
+    narration: NACH/DR/BAJRANG MOTORS FINANCE/TWO WHEELER EMI
+    direction: debit
+    amount: 3150.0
+  - date: '2026-10-06'
+    narration: UPI/DR/429900001111/BIGBASKET/ICIC/bigbasket@icici
+    direction: debit
+    amount: 2275.5
+  - date: '2026-10-17'
+    narration: POS/DR/RELIANCE DIGITAL/CARD XX4417
+    direction: debit
+    amount: 8999.0
+  - date: '2026-10-28'
+    narration: IMPS/DR/MOM/SBIN/FAMILY SUPPORT
+    direction: debit
+    amount: 5000.0

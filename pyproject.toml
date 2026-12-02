@@ -33,7 +33,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.6"]
+dev = ["pytest>=8.0", "ruff>=0.6", "pillow>=10.1"]  # pillow: scripts/make_sample_docs.py
 
 [tool.setuptools.packages.find]
 where = ["src"]

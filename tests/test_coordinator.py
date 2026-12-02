@@ -194,3 +194,31 @@ def test_history_shows_past_decisions_on_the_same_applicant(fake):
     past = out["review_packet"]["history"]
     assert [(h["case_id"], h["decision"], h["reason"]) for h in past] == [
         ("h1", "approve", "Collateral offered")]
+
+
+# --- week 15: document intake ------------------------------------------------------------
+
+def test_documents_feed_the_credit_agent(fake, monkeypatch):
+    script, calls = fake
+    statement = {"file": "s.pdf", "kind": "bank_statement", "payslip": None, "issues": [],
+                 "cached": False, "rows": [{"date": "2026-10-01", "narration": "NEFT/CR/SALARY",
+                                            "direction": "credit", "amount": 30500.0}]}
+    monkeypatch.setattr(co, "read_document", lambda p: statement)
+    script.update(Route={"agents": ["credit"], "why": "docs"},
+                  CreditPlan={"use_statement": True, "policy_question": ""},
+                  Finding=finding("approve"),
+                  tools={"credit": LOW, "categoriser": {"rows": [], "truncated": False}})
+    out = co.run({"application": APP, "documents": ["s.pdf"]})
+    assert calls[-1] == ("categoriser", "categorise_transactions",
+                         {"transactions": [{"narration": "NEFT/CR/SALARY", "direction": "credit"}]})
+    assert out["results"]["intake"] == [statement] and out["llm_calls"] == 4
+
+
+def test_a_document_that_does_not_add_up_means_refer(fake, monkeypatch):
+    script, _ = fake
+    monkeypatch.setattr(co, "read_document", lambda p: {
+        "file": "p.png", "kind": "payslip", "rows": [], "cached": True,
+        "issues": ["payslip: gross minus deductions is not net pay"]})
+    loan(script, LOW, "approve")
+    out = co.run({"application": APP, "documents": ["p.png"]})
+    assert out["recommendation"] == "refer" and "intake" in out["errors"]

@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from policy_rag.llm import generate
 from policy_rag.tracing import llm_outputs, traceable
 from risk_agent import memory
+from risk_agent.intake import read_document
 from risk_agent.tools import call_tool
 
 Agent = Literal["fraud", "credit"]
@@ -53,6 +54,7 @@ class CaseState(TypedDict, total=False):
     transaction_id: int  # a TransactionID from the fraud demo sample
     statement: list[dict]  # [{"narration": ..., "direction": "debit" | "credit"}]
     question: str  # the analyst's question, if any
+    documents: list[str]  # paths of uploaded payslips and bank statements
     route: list[str]  # agents the case needs, checked and ordered
     ran: list[str]  # agents that actually ran
     findings: dict  # agent -> {"suggestion", "reasons"}
@@ -68,8 +70,9 @@ class CaseState(TypedDict, total=False):
 
 ROUTE_PROMPT = """You route a bank risk case to specialist agents.
 - fraud: checks a card transaction for fraud. Only when the case has a transaction_id.
-- credit: assesses a loan applicant: credit score, bank statement, lending policy. When the case
-  has an application, a statement or a lending-policy question.
+- credit: assesses a loan applicant: credit score, documents (payslips, bank statements), bank
+  statement lines, lending policy. When the case has an application, documents, a statement or
+  a lending-policy question.
 A question alone never needs the fraud agent unless there is a transaction_id.
 
 Case:
@@ -115,7 +118,7 @@ def _ask(state: CaseState, prompt: str, schema: type[BaseModel]) -> tuple[BaseMo
 
 
 def _case(state: CaseState) -> str:
-    keys = ("application", "transaction_id", "statement", "question")
+    keys = ("application", "transaction_id", "statement", "question", "documents")
     return json.dumps({k: state[k] for k in keys if state.get(k)}, ensure_ascii=False)
 
 
@@ -141,7 +144,8 @@ def _finding(state: CaseState, agent: str, rules: str, tools: list[str]) -> tupl
 def route(state: CaseState) -> dict:
     r, update = _ask(state, ROUTE_PROMPT.format(case=_case(state)), Route)
     has = {"fraud": bool(state.get("transaction_id")),
-           "credit": any(state.get(k) for k in ("application", "statement", "question"))}
+           "credit": any(state.get(k) for k in ("application", "statement", "question",
+                                                "documents"))}
     agents = [a for a in ("fraud", "credit") if a in r.agents and has[a]]  # fraud always first
     return {**update, "route": agents, "ran": [], "findings": {}, "results": {}, "errors": {},
             "history": memory.history(state)}
@@ -161,8 +165,24 @@ def fraud_agent(state: CaseState) -> dict:
                                                         "reasons": reasons}}}
 
 
+def _intake(s: dict) -> None:
+    """Read the uploaded documents; their statement lines join the case's statement."""
+    docs = [read_document(p) for p in s["documents"]]
+    s["llm_calls"] = s.get("llm_calls", 0) + sum(not d.get("cached", True) for d in docs)
+    s["results"] = {**s["results"], "intake": docs}
+    bad = [f"{d['file']}: {d.get('error') or '; '.join(d['issues'])}" for d in docs
+           if d.get("error") or d.get("issues")]
+    if bad:
+        s["errors"] = {**s["errors"], "intake": " | ".join(bad)}
+    rows = [{"narration": r["narration"], "direction": r["direction"]}
+            for d in docs for r in d.get("rows", [])]
+    s["statement"] = (s.get("statement") or []) + rows
+
+
 def credit_agent(state: CaseState) -> dict:
     s = dict(state)
+    if s.get("documents"):
+        _intake(s)
     if s.get("application"):
         s.update(_tool(s, "credit", "credit", "score_customer", {"features": s["application"]}))
     plan, update = _ask(s, CREDIT_PLAN_PROMPT.format(
@@ -173,11 +193,11 @@ def credit_agent(state: CaseState) -> dict:
                        {"transactions": s["statement"]}))
     if plan.policy_question.strip():
         s.update(_tool(s, "policy", "policy", "ask_policy", {"question": plan.policy_question}))
-    f, update = _finding(s, "credit", CREDIT_RULES, ["credit", "categoriser", "policy"])
+    f, update = _finding(s, "credit", CREDIT_RULES, ["intake", "credit", "categoriser", "policy"])
     s.update(update)
     rec, reasons = f.suggestion, f.reasons
     band = s["results"].get("credit", {}).get("risk_band")
-    used = [t for t in ("credit", "categoriser", "policy") if t in s["errors"]]
+    used = [t for t in ("intake", "credit", "categoriser", "policy") if t in s["errors"]]
     # Hard rules, applied after the LLM and never left to it.
     if rec == "block":
         rec = "refer"  # the credit agent cannot block; only the fraud model can
@@ -188,6 +208,7 @@ def credit_agent(state: CaseState) -> dict:
     elif band == "Medium" and rec != "refer":
         rec, reasons = "refer", reasons + ["Medium risk band: a human decides (hard rule)."]
     return {"results": s["results"], "errors": s["errors"], "llm_calls": s["llm_calls"],
+            "statement": s.get("statement"),
             "ran": state["ran"] + ["credit"],
             "findings": {**state["findings"], "credit": {"suggestion": rec, "reasons": reasons}}}
 

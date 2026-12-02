@@ -2,7 +2,7 @@
 
 Approvals finish on their own. Anything else stops for your decision as the analyst.
 
-Cases: loan, fraud, statement. Uses real tools and Gemini: 2 Gemini calls for a transaction, 3 for a loan,
+Cases: loan, fraud, statement, documents (the synthetic payslip and statement in evals/documents). Uses real tools and Gemini: 2 Gemini calls for a transaction, 3 for a loan,
 plus 3-7 when the credit agent asks the policy tool.
 """
 
@@ -19,6 +19,10 @@ CASES = {
         {"narration": "NEFT/CR/ACME TECH PVT LTD/SALARY NOV", "direction": "credit"},
         {"narration": "NACH/DR/HDFC BANK LTD/HOME LOAN EMI", "direction": "debit"},
         {"narration": "UPI/DR/412345678901/SWIGGY/YESB/swiggy@ybl", "direction": "debit"}]},
+    "documents": {"case_id": "docs-1", "application": {"feature_7": 104000},
+                  "documents": ["evals/documents/payslip_nimbus_nov.png",
+                                "evals/documents/statement_deccan_nov.png"],
+                  "question": "The applicant wants a home loan with an EMI of Rs 28,400."},
 }
 
 out = run(CASES[sys.argv[1] if len(sys.argv) > 1 else "loan"])

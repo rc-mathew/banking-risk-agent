@@ -15,12 +15,12 @@ Each model's serving code is copied into `src/risk_agent/<name>/` (the policy RA
 
 1. **Route.** Gemini sends the case to the Fraud agent, the Credit agent or both; code checks the route (an agent needs its input) and runs fraud first.
 2. **Fraud agent.** Scores the transaction; its suggestion is the model's decision. A block skips the Credit agent.
-3. **Credit agent.** Scores the applicant, then chooses whether to label the statement and which lending-policy question to ask, and writes a finding.
-4. **Combine.** Fixed rules, no LLM: block > decline > refer > approve. Hard rules: a Medium band, a missing credit score or a failed tool means refer.
+3. **Credit agent.** Reads any uploaded payslips and bank statements with Gemini Vision (fields checked: gross minus deductions must equal net pay), scores the applicant, then chooses whether to label the statement and which lending-policy question to ask, and writes a finding.
+4. **Combine.** Fixed rules, no LLM: block > decline > refer > approve. Hard rules: a Medium band, a missing credit score, a failed tool or a document that does not add up means refer.
 5. **Human review.** Approvals finish on their own. Declines, blocks and referrals pause until an analyst decides; a decision that differs from the agent's needs a reason.
 6. **Record.** Every finished case goes to a SQLite case log (`data/cases.db`) with who decided and why; past decisions on the same applicant or transaction are shown to the reviewer.
 
-Work in progress (week 14 of the build plan).
+Work in progress (week 15 of the build plan).
 
 ## Setup
 
@@ -32,4 +32,5 @@ pytest -q                        # offline
 python scripts/check_tools.py    # starts each model server and lists its tools
 python scripts/run_case.py loan   # one case end to end (also: fraud, statement)
 python scripts/eval_routing.py    # the 15 routing cases
+python scripts/eval_intake.py     # reads the 4 synthetic sample documents, checks every field
 ```
