@@ -138,6 +138,8 @@ def decide(state: CaseState) -> dict:
         rec, reasons = "block", reasons + ["Fraud model blocked the transaction (hard rule)."]
     elif state["errors"] and rec in ("approve", "decline"):
         rec, reasons = "refer", reasons + [f"Tool failed: {', '.join(state['errors'])} (hard rule)."]
+    elif "credit" not in state["results"] and rec in ("approve", "decline"):
+        rec, reasons = "refer", reasons + ["No credit score, so no credit decision (hard rule)."]
     return {"recommendation": rec, "reasons": reasons, "llm_calls": state["llm_calls"] + 1}
 
 

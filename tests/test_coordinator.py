@@ -89,3 +89,12 @@ def test_step_cap(fake, monkeypatch):
                   tools={"credit": LOW_RISK, "categoriser": {"rows": []}})
     co.run({"application": APPLICATION, "statement": [{"narration": "x", "direction": "debit"}]})
     assert len(calls) == 1
+
+
+def test_no_credit_score_means_no_credit_decision(fake):
+    script, _ = fake
+    script.update(Plan={"steps": [{"tool": "categoriser", "why": "income"}]},
+                  Decision={"recommendation": "approve", "reasons": ["Stable salary"]},
+                  tools={"categoriser": {"rows": [], "truncated": False}})
+    out = co.run({"statement": [{"narration": "NEFT/CR/SALARY", "direction": "credit"}]})
+    assert out["recommendation"] == "refer" and "No credit score" in out["reasons"][-1]
