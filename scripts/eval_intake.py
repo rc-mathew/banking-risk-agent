@@ -1,8 +1,9 @@
-"""Week 15 gate: read the 4 synthetic sample documents and check every field against the truth.
+"""Weeks 15 and 17: read the 4 synthetic sample documents and check every field against the truth.
 
     python scripts/eval_intake.py
 
-4 Gemini Vision calls (cached after the first run). Exits 1 unless every field is right.
+Local OCR, then 4 Gemini calls on masked text (cached after the first run). Exits 1 unless
+every field is right.
 """
 
 from pathlib import Path
@@ -38,7 +39,9 @@ def compare(want: dict, got: dict) -> list[str]:
         for i, (w, r) in enumerate(zip(want["rows"], rows), 1):
             for field in ("date", "narration", "direction", "amount"):
                 ok = (abs(r[field] - w[field]) <= 0.01 if field == "amount"
-                      else same_text(r[field], w[field]))
+                      else "".join(str(r[field]).split()).upper()
+                      == "".join(str(w[field]).split()).upper() if field == "narration"
+                      else same_text(r[field], w[field]))  # OCR spacing does not count
                 if not ok:
                     wrong.append(f"row {i} {field}: expected {w[field]}, read {r[field]}")
     return wrong + [f"check: {i}" for i in got.get("issues", [])]

@@ -6,6 +6,7 @@ import pytest
 
 from policy_rag.llm import LLMResult
 from risk_agent import coordinator as co
+from risk_agent import pii
 
 
 @pytest.fixture
@@ -25,7 +26,7 @@ def fake(monkeypatch):
             raise out
         return out
 
-    monkeypatch.setattr(co, "generate", generate)
+    monkeypatch.setattr(pii, "generate", generate)
     monkeypatch.setattr(co, "call_tool", call_tool)
     return script, calls
 

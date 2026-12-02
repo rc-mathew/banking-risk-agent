@@ -35,11 +35,13 @@ def inr(x: float) -> str:
 PAYSLIPS = {
     "payslip_nimbus_nov.png": {
         "employer": "Nimbus Analytics Pvt Ltd", "employee": "Arjun Menon", "pay_month": "2026-11",
+        "pan": "BQRPM4417K", "account": "50100234567891",
         "earnings": [("Basic", 42500), ("HRA", 21250), ("Special allowance", 21250)],
         "deductions": [("Provident fund", 3600), ("Professional tax", 200), ("Income tax (TDS)", 6050)],
     },
     "payslip_sahyadri_oct.pdf": {
         "employer": "Sahyadri Retail Ltd", "employee": "Priya Nair", "pay_month": "2026-10",
+        "pan": "CHNPN8812F", "account": "302145678901",
         "earnings": [("Basic", 18000), ("HRA", 9000), ("Conveyance", 5500)],
         "deductions": [("Provident fund", 1800), ("Professional tax", 200)],
     },
@@ -48,6 +50,7 @@ PAYSLIPS = {
 STATEMENTS = {
     "statement_deccan_nov.png": {
         "bank": "Deccan Cooperative Bank (fictional)", "holder": "Arjun Menon", "period": "Nov 2026",
+        "account": "50100234567891", "mobile": "+91 98450 12345",
         "opening": 18420.50,
         "rows": [
             ("01-11-2026", "NEFT/CR/NIMBUS ANALYTICS PVT LTD/SALARY OCT", "credit", 75150.00),
@@ -60,6 +63,7 @@ STATEMENTS = {
     },
     "statement_konkan_oct.pdf": {
         "bank": "Konkan Small Finance Bank (fictional)", "holder": "Priya Nair", "period": "Oct 2026",
+        "account": "302145678901", "mobile": "+91 87654 32109",
         "opening": 6230.00,
         "rows": [
             ("01-10-2026", "NEFT/CR/SAHYADRI RETAIL LTD/SALARY SEP", "credit", 30500.00),
@@ -77,8 +81,9 @@ def draw_payslip(d: dict) -> Image.Image:
     g = ImageDraw.Draw(img)
     g.text((40, 30), d["employer"], font=font(30, True), fill="black")
     g.text((40, 75), f"Payslip for {d['pay_month']}   Employee: {d['employee']}", font=font(20), fill="black")
-    g.text((40, 105), "SAMPLE - SYNTHETIC DOCUMENT", font=font(16, True), fill="gray")
-    y = 160
+    g.text((40, 105), f"PAN: {d['pan']}   Salary account: {d['account']}", font=font(18), fill="black")
+    g.text((40, 132), "SAMPLE - SYNTHETIC DOCUMENT", font=font(16, True), fill="gray")
+    y = 175
     g.text((40, y), "Earnings", font=font(22, True), fill="black")
     g.text((520, y), "Deductions", font=font(22, True), fill="black")
     for i, (name, amt) in enumerate(d["earnings"]):
@@ -89,7 +94,7 @@ def draw_payslip(d: dict) -> Image.Image:
         g.text((800, y + 40 + 32 * i), inr(amt), font=font(19), fill="black")
     gross = sum(a for _, a in d["earnings"])
     ded = sum(a for _, a in d["deductions"])
-    y = 160 + 40 + 32 * max(len(d["earnings"]), len(d["deductions"])) + 30
+    y = 175 + 40 + 32 * max(len(d["earnings"]), len(d["deductions"])) + 30
     g.line((40, y, 960, y), fill="black", width=2)
     g.text((40, y + 15), f"Gross earnings: {inr(gross)}", font=font(20, True), fill="black")
     g.text((520, y + 15), f"Total deductions: {inr(ded)}", font=font(20, True), fill="black")
@@ -98,13 +103,14 @@ def draw_payslip(d: dict) -> Image.Image:
 
 
 def draw_statement(d: dict) -> Image.Image:
-    img = Image.new("RGB", (1240, 260 + 44 * len(d["rows"])), "white")
+    img = Image.new("RGB", (1240, 280 + 44 * len(d["rows"])), "white")
     g = ImageDraw.Draw(img)
     g.text((40, 30), d["bank"], font=font(28, True), fill="black")
     g.text((40, 72), f"Account statement   {d['holder']}   Period: {d['period']}", font=font(19), fill="black")
-    g.text((40, 100), "SAMPLE - SYNTHETIC DOCUMENT", font=font(16, True), fill="gray")
+    g.text((40, 100), f"A/c No: {d['account']}   Mobile: {d['mobile']}", font=font(17), fill="black")
+    g.text((40, 126), "SAMPLE - SYNTHETIC DOCUMENT", font=font(16, True), fill="gray")
     cols = [(40, "Date"), (190, "Narration"), (820, "Debit"), (960, "Credit"), (1100, "Balance")]
-    y = 150
+    y = 170
     for x, h in cols:
         g.text((x, y), h, font=font(18, True), fill="black")
     g.line((40, y + 30, 1200, y + 30), fill="black", width=2)
@@ -139,6 +145,11 @@ for name, d in STATEMENTS.items():
         {"date": f"{dt[6:]}-{dt[3:5]}-{dt[:2]}", "narration": n, "direction": dr, "amount": a}
         for dt, n, dr, a in d["rows"]]}
 
+personal = {name: sorted({v for k, v in d.items() if k in ("employee", "holder", "pan", "account",
+                                                          "mobile")})
+            for name, d in {**PAYSLIPS, **STATEMENTS}.items()}
+for name, t in truth.items():
+    t["personal"] = personal[name]
 (OUT / "intake_truth.yaml").write_text(
     "# True values of the synthetic sample documents. Written by scripts/make_sample_docs.py.\n"
     + yaml.safe_dump(truth, sort_keys=False, allow_unicode=True), encoding="utf-8")

@@ -21,9 +21,8 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field
 
-from policy_rag.llm import generate
-from policy_rag.tracing import llm_outputs, traceable
-from risk_agent import memory
+from policy_rag.tracing import traceable
+from risk_agent import memory, pii
 from risk_agent.intake import read_document
 from risk_agent.tools import call_tool
 
@@ -117,13 +116,14 @@ FRAUD_RULES = ("block if the fraud model's decision is block, else approve. Use 
                "(earlier transactions sharing the card, device or email + address) as evidence.")
 
 
-@traceable(run_type="llm", name="gemini", process_outputs=llm_outputs)
-def _llm(prompt: str, schema: type[BaseModel]):
-    return generate(prompt, response_schema=schema)
+@traceable(run_type="chain", name="gemini (masked)")
+def _llm(prompt: str, schema: type[BaseModel]) -> str:
+    """Every coordinator prompt goes to Gemini masked; answers keep the placeholders."""
+    return pii.ask(prompt, schema)[0]
 
 
 def _ask(state: CaseState, prompt: str, schema: type[BaseModel]) -> tuple[BaseModel, dict]:
-    out = schema.model_validate_json(_llm(prompt, schema).text)
+    out = schema.model_validate_json(_llm(prompt, schema))
     return out, {"llm_calls": state.get("llm_calls", 0) + 1}
 
 

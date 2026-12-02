@@ -31,10 +31,17 @@ dependencies = [
     "langsmith>=0.2",
     "pydantic>=2.7",
     "pyyaml>=6.0",
+    # Personal data stays local: Tesseract OCR for documents (the Tesseract program is installed
+    # separately), Presidio + spaCy's small English model to mask prompts before Gemini.
+    "pytesseract>=0.3.10",
+    "pypdfium2>=4.0",
+    "pillow>=10.1",
+    "presidio-analyzer>=2.2",
+    "en_core_web_sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.6", "pillow>=10.1"]  # pillow: scripts/make_sample_docs.py
+dev = ["pytest>=8.0", "ruff>=0.6"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
