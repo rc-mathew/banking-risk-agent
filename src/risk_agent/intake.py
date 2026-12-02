@@ -10,6 +10,7 @@ document is flagged. Gemini answers are cached by the masked text.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from pathlib import Path
 from typing import Literal
@@ -115,7 +116,12 @@ def ocr(path: Path) -> str:
                 line += " " * max(1 if line else 0, int(x / char) - len(line)) + word
             out.append(line)
         out.append("")
-    return "\n".join(out).strip()
+    return fix_handles("\n".join(out).strip())
+
+
+def fix_handles(text: str) -> str:
+    """UPI/email handles after @ are lowercase, so OCR's ! | I there are a lowercase l."""
+    return re.sub(r"@[a-zA-Z!|]+", lambda m: re.sub(r"[!|I]", "l", m.group()), text)
 
 
 def read_document(path: str | Path) -> dict:

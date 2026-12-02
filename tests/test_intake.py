@@ -77,3 +77,10 @@ def test_no_tesseract_is_a_clear_error(monkeypatch):
     monkeypatch.delenv("TESSERACT_CMD", raising=False)
     out = intake.read_document(EVALS / "documents" / "payslip_nimbus_nov.png")
     assert "Tesseract OCR is not installed" in out["error"]
+
+
+def test_fix_handles():
+    from risk_agent.intake import fix_handles
+
+    assert fix_handles("SWIGGY/YESB/swiggy@yb! 486.00") == "SWIGGY/YESB/swiggy@ybl 486.00"
+    assert fix_handles("ravi@okIcici and BQRPM4417K!") == "ravi@oklcici and BQRPM4417K!"
