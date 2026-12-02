@@ -52,7 +52,7 @@ for name, want in truth.items():
     got = read_document(EVALS / "documents" / name)
     n = len(want["payslip"]) if want["kind"] == "payslip" else 4 * len(want["rows"])
     wrong = compare(want, got)
-    fields, bad = fields + n, bad + len(wrong)
+    fields, bad = fields + n, bad + (n if "error" in got else min(len(wrong), n))
     print(f"{'PASS' if not wrong else 'FAIL'}  {name:<28} {n} fields"
           + "".join(f"\n      {w}" for w in wrong))
 print(f"\nFields right: {fields - bad}/{fields}")
