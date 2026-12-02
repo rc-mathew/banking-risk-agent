@@ -334,3 +334,12 @@ def test_policy_critic(fake, supported, expected):
     out = co.run({"application": APP})
     assert out["recommendation"] == expected
     assert supported or "Policy critic" in out["reasons"][-1]
+
+
+def test_an_application_always_gets_the_credit_agent(fake):
+    script, _ = fake
+    script.update(Route={"agents": ["fraud"], "why": "txn only"}, CreditPlan=NO_EXTRA,
+                  Finding=[finding("approve"), finding("approve")],
+                  tools={"fraud": ALLOW, "credit": LOW})
+    out = co.run({"transaction_id": 3510226, "application": APP})
+    assert out["ran"] == ["fraud", "credit"]

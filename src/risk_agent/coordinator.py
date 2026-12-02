@@ -4,7 +4,8 @@ and stops for a human on anything but an approval.
     route (Gemini) -> fraud agent -> credit agent -> combine (fixed rules, no LLM)
         -> human review (pauses; skipped for approvals) -> record (SQLite audit log and memory)
 
-Gemini routes the case; code checks the route (an agent needs its input) and fixes the order
+Gemini routes the case; code adds the agents a case always needs (a transaction: fraud; an
+application or documents: credit), drops any without its input, and fixes the order
 (fraud first). If the Fraud agent blocks, the Credit agent is skipped: no lending decision on a
 fraudulent case. Each sub-agent calls its own tools and returns a finding; tool inputs come from
 the case, so no LLM can invent features or transactions. Hard rules have the last word.
@@ -119,11 +120,12 @@ Tool results (trusted):
 Tool errors:
 {errors}"""
 
-CRITIC_PROMPT = """You check a credit agent's finding against the lending-policy answer it used.
-Say whether the policy answer supports the finding: its suggestion and every reason that cites
-policy. Not supported: the finding cites a rule the answer does not state, gets a number wrong,
-or the answer shows a breach the finding ignores. If no reason cites policy and the answer shows
-no breach, it is supported.
+CRITIC_PROMPT = """You check an approval against the lending-policy answer it used.
+Judge only the policy: is every reason that cites policy stated by the policy answer, with the
+right numbers, and does the answer show no breach for this case? The credit score and risk band
+are not yours to judge. Not supported: a cited rule the answer does not state, a wrong number,
+or a breach the finding ignores. If no reason cites policy and the answer shows no breach for
+this case, it is supported. If the answer is unclear, it is supported.
 
 Policy answer:
 {policy}
@@ -181,7 +183,12 @@ def route(state: CaseState) -> dict:
     has = {"fraud": bool(state.get("transaction_id")),
            "credit": any(state.get(k) for k in ("application", "statement", "question",
                                                 "documents"))}
-    agents = [a for a in ("fraud", "credit") if a in r.agents and has[a]]  # fraud always first
+    # A transaction always gets the fraud agent; an application or documents always get credit.
+    # Gemini decides the rest (a statement or a question alone).
+    must = {"fraud": has["fraud"],
+            "credit": any(state.get(k) for k in ("application", "documents"))}
+    agents = [a for a in ("fraud", "credit")
+              if must[a] or (a in r.agents and has[a])]  # fraud always first
     return {**update, "route": agents, "injection": guard.scan_case(state), "ran": [], "findings": {}, "results": {}, "errors": {},
             "history": memory.history(state)}
 
@@ -293,7 +300,8 @@ def credit_agent(state: CaseState) -> dict:
         elif rec == "approve" and band != "Low":
             rec, reasons = "refer", reasons + [
                 f"Risk band is {band}; only Low can be approved (hard rule)."]
-    if "policy" in s["results"] and rec in ("approve", "decline"):
+    # Approvals finish with no human, so a wrong policy claim there is the risk to catch.
+    if "policy" in s["results"] and rec == "approve":
         c, update = _ask(s, CRITIC_PROMPT.format(
             policy=json.dumps(s["results"]["policy"], ensure_ascii=False),
             finding=json.dumps({"suggestion": rec, "reasons": reasons}, ensure_ascii=False)),

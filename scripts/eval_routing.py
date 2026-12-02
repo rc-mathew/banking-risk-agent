@@ -27,5 +27,7 @@ for c in cases:
     print(f"{'PASS' if route_ok else 'FAIL'}  {c['id']:<26} ran={out['ran']} "
           f"rec={out['recommendation']}{'' if rec_ok else ' (expected ' + c['expect']['recommendation'] + ')'}"
           f"  llm_calls={out['llm_calls']}  errors={list(out['errors'])}")
+    if not rec_ok:
+        print("      last reason: " + (out["reasons"] or ["-"])[-1][:200])
 print(f"\nRouting: {routed}/{total}   Recommendation: {decided}/{total} (not gated yet)")
 raise SystemExit(0 if routed == total else 1)
