@@ -1,11 +1,11 @@
-"""Coordinator: plans a case, calls the model tools, drafts a recommendation.
+"""Coordinator: routes a case to the Fraud and Credit sub-agents, then combines their findings.
 
-    plan (Gemini) -> act (one tool per step, loops) -> decide (Gemini + hard rules)
+    route (Gemini) -> fraud agent -> credit agent -> combine (fixed rules, no LLM)
 
-Gemini chooses which tools a case needs and writes the policy question; the tool inputs come
-from the case itself, so the LLM cannot invent features or transactions. Hard rules have the
-last word: a fraud block always blocks, and a failed tool means a human must look (refer).
-Sub-agents, the critic and human approval come in weeks 13-14.
+Gemini routes the case; code checks the route (an agent needs its input) and fixes the order
+(fraud first). If the Fraud agent blocks, the Credit agent is skipped: no lending decision on a
+fraudulent case. Each sub-agent calls its own tools and returns a finding; tool inputs come from
+the case, so no LLM can invent features or transactions. Hard rules have the last word.
 """
 
 from __future__ import annotations
@@ -20,23 +20,23 @@ from policy_rag.llm import generate
 from policy_rag.tracing import llm_outputs, traceable
 from risk_agent.tools import call_tool
 
-MAX_STEPS = 6  # tool calls per case; the plan can name each of the 4 tools at most once
-
-ToolName = Literal["credit", "fraud", "categoriser", "policy"]
-
-
-class Step(BaseModel):
-    tool: ToolName
-    why: str = Field(description="One short sentence: what this tool tells us about the case")
-    question: str = Field("", description="Only for the policy tool: the policy question to ask")
+Agent = Literal["fraud", "credit"]
+Suggestion = Literal["approve", "decline", "block", "refer"]
+PRIORITY = ["block", "decline", "refer", "approve"]  # combine: the most severe finding wins
 
 
-class Plan(BaseModel):
-    steps: list[Step]
+class Route(BaseModel):
+    agents: list[Agent]
+    why: str = Field(description="One short sentence")
 
 
-class Decision(BaseModel):
-    recommendation: Literal["approve", "decline", "block", "refer"]
+class CreditPlan(BaseModel):
+    use_statement: bool = Field(description="Label the statement to check income and EMIs")
+    policy_question: str = Field(description="A lending-policy question for this case, or ''")
+
+
+class Finding(BaseModel):
+    suggestion: Suggestion
     reasons: list[str] = Field(description="2-4 short reasons, each naming the tool result used")
 
 
@@ -46,42 +46,39 @@ class CaseState(TypedDict, total=False):
     transaction_id: int  # a TransactionID from the fraud demo sample
     statement: list[dict]  # [{"narration": ..., "direction": "debit" | "credit"}]
     question: str  # the analyst's question, if any
-    plan: list[dict]
-    results: dict  # tool name -> tool output
-    errors: dict  # tool name -> error message
-    steps: int
+    route: list[str]  # agents the case needs, checked and ordered
+    ran: list[str]  # agents that actually ran
+    findings: dict  # agent -> {"suggestion", "reasons"}
+    results: dict  # tool -> output
+    errors: dict  # tool -> error message
     llm_calls: int
     recommendation: str
     reasons: list[str]
 
 
-# tool name -> (MCP server, MCP tool, the case field it needs, arguments built from the case)
-TOOLS = {
-    "credit": ("credit", "score_customer", "application",
-               lambda s, step: {"features": s["application"]}),
-    "fraud": ("fraud", "score_transaction", "transaction_id",
-              lambda s, step: {"transaction_id": s["transaction_id"]}),
-    "categoriser": ("categoriser", "categorise_transactions", "statement",
-                    lambda s, step: {"transactions": s["statement"]}),
-    "policy": ("policy", "ask_policy", None,
-               lambda s, step: {"question": step["question"] or s.get("question", "")}),
-}
-
-PLAN_PROMPT = """You coordinate a bank's risk review. Choose the checks this case needs, in order.
-Tools:
-- credit: scores the applicant's default risk (needs an application)
-- fraud: scores a card transaction for fraud (needs a transaction ID)
-- categoriser: labels bank statement lines, e.g. salary, EMIs, rent (needs a statement)
-- policy: answers a lending-policy question with RBI citations (write the question)
-Use only tools whose input the case has. Use each tool at most once. Use policy only when a
-policy rule could change the outcome.
+ROUTE_PROMPT = """You route a bank risk case to specialist agents.
+- fraud: checks a card transaction for fraud. Only when the case has a transaction_id.
+- credit: assesses a loan applicant: credit score, bank statement, lending policy. When the case
+  has an application, a statement or a lending-policy question.
+A question alone never needs the fraud agent unless there is a transaction_id.
 
 Case:
 {case}"""
 
-DECIDE_PROMPT = """You draft a recommendation for a human risk analyst. Use only the tool results.
-approve: low credit risk and nothing against it. decline: high credit risk or a policy breach.
-block: the transaction looks fraudulent. refer: mixed or missing evidence.
+CREDIT_PLAN_PROMPT = """You are the credit agent of a bank. Decide the checks after the credit score.
+Label the statement only if the case has one. Ask a policy question only if a lending rule
+(LTV, FOIR, EMI caps, eligibility) could change the outcome; answer the analyst's question if
+there is one.
+
+Case:
+{case}
+
+Credit score:
+{score}"""
+
+FINDING_PROMPT = """You are the {agent} agent of a bank. Write your finding for a human analyst.
+Use only the tool results; do not claim anything they do not show.
+{rules}
 
 Case:
 {case}
@@ -92,10 +89,19 @@ Tool results:
 Tool errors:
 {errors}"""
 
+CREDIT_RULES = ("approve: Low risk band and nothing against it. decline: High or Very High band, "
+                "or a policy breach. refer: anything else.")
+FRAUD_RULES = "block if the fraud model's decision is block, else approve."
+
 
 @traceable(run_type="llm", name="gemini", process_outputs=llm_outputs)
 def _llm(prompt: str, schema: type[BaseModel]):
     return generate(prompt, response_schema=schema)
+
+
+def _ask(state: CaseState, prompt: str, schema: type[BaseModel]) -> tuple[BaseModel, dict]:
+    out = schema.model_validate_json(_llm(prompt, schema).text)
+    return out, {"llm_calls": state.get("llm_calls", 0) + 1}
 
 
 def _case(state: CaseState) -> str:
@@ -103,60 +109,106 @@ def _case(state: CaseState) -> str:
     return json.dumps({k: state[k] for k in keys if state.get(k)}, ensure_ascii=False)
 
 
-def plan(state: CaseState) -> dict:
-    res = _llm(PLAN_PROMPT.format(case=_case(state)), Plan)
-    steps, seen = [], set()
-    for step in Plan.model_validate_json(res.text).steps:
-        needs = TOOLS[step.tool][2]
-        if step.tool in seen or (needs and not state.get(needs)):
-            continue  # drop repeats and tools whose input this case does not have
-        seen.add(step.tool)
-        steps.append(step.model_dump())
-    return {"plan": steps, "results": {}, "errors": {}, "steps": 0,
-            "llm_calls": state.get("llm_calls", 0) + 1}
-
-
-def act(state: CaseState) -> dict:
-    step = state["plan"][state["steps"]]
-    server, tool, _, args = TOOLS[step["tool"]]
+def _tool(state: CaseState, name: str, server: str, tool: str, args: dict) -> dict:
+    """Call one tool; record its output or its error in the state. Returns the state update."""
     try:
-        out = call_tool(server, tool, args(state, step))
+        out = call_tool(server, tool, args)
     except Exception as e:  # noqa: BLE001 - a crashed tool is recorded, the case goes on
         out = {"error": f"{type(e).__name__}: {e}"}
     if isinstance(out, dict) and "error" in out:
-        return {"errors": {**state["errors"], step["tool"]: out["error"]},
-                "steps": state["steps"] + 1}
-    return {"results": {**state["results"], step["tool"]: out}, "steps": state["steps"] + 1}
+        return {"errors": {**state.get("errors", {}), name: out["error"]}}
+    return {"results": {**state.get("results", {}), name: out}}
 
 
-def route(state: CaseState) -> str:
-    left = state["steps"] < len(state["plan"]) and state["steps"] < MAX_STEPS
-    return "act" if left else "decide"
+def _finding(state: CaseState, agent: str, rules: str, tools: list[str]) -> tuple[Finding, dict]:
+    results = {t: state["results"][t] for t in tools if t in state.get("results", {})}
+    errors = {t: state["errors"][t] for t in tools if t in state.get("errors", {})}
+    prompt = FINDING_PROMPT.format(agent=agent, rules=rules, case=_case(state),
+                                   results=json.dumps(results), errors=json.dumps(errors))
+    return _ask(state, prompt, Finding)
 
 
-def decide(state: CaseState) -> dict:
-    prompt = DECIDE_PROMPT.format(case=_case(state), results=json.dumps(state["results"]),
-                                  errors=json.dumps(state["errors"]))
-    d = Decision.model_validate_json(_llm(prompt, Decision).text)
-    rec, reasons = d.recommendation, d.reasons
+def route(state: CaseState) -> dict:
+    r, update = _ask(state, ROUTE_PROMPT.format(case=_case(state)), Route)
+    has = {"fraud": bool(state.get("transaction_id")),
+           "credit": any(state.get(k) for k in ("application", "statement", "question"))}
+    agents = [a for a in ("fraud", "credit") if a in r.agents and has[a]]  # fraud always first
+    return {**update, "route": agents, "ran": [], "findings": {}, "results": {}, "errors": {}}
+
+
+def fraud_agent(state: CaseState) -> dict:
+    s = {**state, **_tool(state, "fraud", "fraud", "score_transaction",
+                          {"transaction_id": state["transaction_id"]})}
+    f, update = _finding(s, "fraud", FRAUD_RULES, ["fraud"])
+    model = s["results"].get("fraud", {}).get("decision")
+    suggestion = "block" if model == "block" else ("approve" if model == "allow" else "refer")
+    reasons = f.reasons if f.suggestion == suggestion else f.reasons + [
+        f"Fraud model decision: {model or 'unavailable'} (hard rule)."]
+    return {**update, "results": s["results"], "errors": s["errors"],
+            "ran": state["ran"] + ["fraud"],
+            "findings": {**state["findings"], "fraud": {"suggestion": suggestion,
+                                                        "reasons": reasons}}}
+
+
+def credit_agent(state: CaseState) -> dict:
+    s = dict(state)
+    if s.get("application"):
+        s.update(_tool(s, "credit", "credit", "score_customer", {"features": s["application"]}))
+    plan, update = _ask(s, CREDIT_PLAN_PROMPT.format(
+        case=_case(s), score=json.dumps(s["results"].get("credit"))), CreditPlan)
+    s.update(update)
+    if plan.use_statement and s.get("statement"):
+        s.update(_tool(s, "categoriser", "categoriser", "categorise_transactions",
+                       {"transactions": s["statement"]}))
+    if plan.policy_question.strip():
+        s.update(_tool(s, "policy", "policy", "ask_policy", {"question": plan.policy_question}))
+    f, update = _finding(s, "credit", CREDIT_RULES, ["credit", "categoriser", "policy"])
+    s.update(update)
+    rec, reasons = f.suggestion, f.reasons
+    band = s["results"].get("credit", {}).get("risk_band")
+    used = [t for t in ("credit", "categoriser", "policy") if t in s["errors"]]
     # Hard rules, applied after the LLM and never left to it.
-    if state["results"].get("fraud", {}).get("decision") == "block" and rec != "block":
-        rec, reasons = "block", reasons + ["Fraud model blocked the transaction (hard rule)."]
-    elif state["errors"] and rec in ("approve", "decline"):
-        rec, reasons = "refer", reasons + [f"Tool failed: {', '.join(state['errors'])} (hard rule)."]
-    elif "credit" not in state["results"] and rec in ("approve", "decline"):
+    if rec == "block":
+        rec = "refer"  # the credit agent cannot block; only the fraud model can
+    if used and rec in ("approve", "decline"):
+        rec, reasons = "refer", reasons + [f"Tool failed: {', '.join(used)} (hard rule)."]
+    elif band is None and rec in ("approve", "decline"):
         rec, reasons = "refer", reasons + ["No credit score, so no credit decision (hard rule)."]
-    return {"recommendation": rec, "reasons": reasons, "llm_calls": state["llm_calls"] + 1}
+    elif band == "Medium" and rec != "refer":
+        rec, reasons = "refer", reasons + ["Medium risk band: a human decides (hard rule)."]
+    return {"results": s["results"], "errors": s["errors"], "llm_calls": s["llm_calls"],
+            "ran": state["ran"] + ["credit"],
+            "findings": {**state["findings"], "credit": {"suggestion": rec, "reasons": reasons}}}
+
+
+def combine(state: CaseState) -> dict:
+    findings = state["findings"]
+    if not findings:
+        return {"recommendation": "refer", "reasons": ["Nothing to review in this case."]}
+    rec = min((f["suggestion"] for f in findings.values()), key=PRIORITY.index)
+    reasons = [f"{agent}: {r}" for agent, f in findings.items() for r in f["reasons"]]
+    return {"recommendation": rec, "reasons": reasons}
+
+
+def after_route(state: CaseState) -> str:
+    return state["route"][0] if state["route"] else "combine"
+
+
+def after_fraud(state: CaseState) -> str:
+    blocked = state["findings"]["fraud"]["suggestion"] == "block"
+    return "credit" if "credit" in state["route"] and not blocked else "combine"
 
 
 graph = StateGraph(CaseState)
-graph.add_node("plan", plan)
-graph.add_node("act", act)
-graph.add_node("decide", decide)
-graph.add_edge(START, "plan")
-graph.add_conditional_edges("plan", route, ["act", "decide"])
-graph.add_conditional_edges("act", route, ["act", "decide"])
-graph.add_edge("decide", END)
+graph.add_node("route", route)
+graph.add_node("fraud", fraud_agent)
+graph.add_node("credit", credit_agent)
+graph.add_node("combine", combine)
+graph.add_edge(START, "route")
+graph.add_conditional_edges("route", after_route, ["fraud", "credit", "combine"])
+graph.add_conditional_edges("fraud", after_fraud, ["credit", "combine"])
+graph.add_edge("credit", "combine")
+graph.add_edge("combine", END)
 app = graph.compile()
 
 

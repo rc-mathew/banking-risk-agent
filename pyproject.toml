@@ -29,6 +29,7 @@ dependencies = [
     "rank-bm25>=0.2",
     "langsmith>=0.2",
     "pydantic>=2.7",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]

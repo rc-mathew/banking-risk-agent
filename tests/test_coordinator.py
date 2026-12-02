@@ -10,12 +10,13 @@ from risk_agent import coordinator as co
 
 @pytest.fixture
 def fake(monkeypatch):
-    """Script Gemini's plan and decision, and the tools' outputs; record the tool calls."""
-    calls, script = [], {}
+    """Script Gemini (a reply queue per schema) and the tools; record the tool calls."""
+    calls, script = [], {"tools": {}}
 
     def generate(prompt, response_schema=None, **kw):
-        return LLMResult(text=json.dumps(script[response_schema.__name__]), model="fake",
-                         cached=False)
+        replies = script[response_schema.__name__]
+        reply = replies.pop(0) if isinstance(replies, list) else replies
+        return LLMResult(text=json.dumps(reply), model="fake", cached=False)
 
     def call_tool(server, tool, args):
         calls.append((server, tool, args))
@@ -29,72 +30,99 @@ def fake(monkeypatch):
     return script, calls
 
 
-APPLICATION = {"enquiry_count": 3}
-LOW_RISK = {"probability": 0.02, "risk_band": "Low"}
-LTV_ANSWER = {"answerable": True, "claims": [{"text": "LTV cap 80%", "sources": ["RBI, p. 55"]}]}
+APP = {"feature_7": 104000}
+LOW = {"probability": 0.03, "risk_band": "Low"}
+HIGH = {"probability": 0.17, "risk_band": "High"}
+BLOCK = {"decision": "block", "ensemble_score": 0.999}
+ALLOW = {"decision": "allow", "ensemble_score": 0.02}
+NO_EXTRA = {"use_statement": False, "policy_question": ""}
 
 
-def test_loan_case_runs_the_plan_with_inputs_from_the_case(fake):
+def finding(s, *reasons):
+    return {"suggestion": s, "reasons": list(reasons) or ["r"]}
+
+
+def test_loan_case_runs_credit_with_the_agents_policy_question(fake):
     script, calls = fake
-    script.update(
-        Plan={"steps": [{"tool": "credit", "why": "risk"},
-                        {"tool": "policy", "why": "LTV", "question": "Max LTV for Rs 40 lakh?"}]},
-        Decision={"recommendation": "approve", "reasons": ["Low credit risk"]},
-        tools={"credit": LOW_RISK, "policy": LTV_ANSWER})
-    out = co.run({"case_id": "c1", "application": APPLICATION})
-    assert calls == [("credit", "score_customer", {"features": APPLICATION}),
-                     ("policy", "ask_policy", {"question": "Max LTV for Rs 40 lakh?"})]
-    assert out["recommendation"] == "approve" and out["llm_calls"] == 2
-    assert out["results"] == {"credit": LOW_RISK, "policy": LTV_ANSWER}
+    script.update(Route={"agents": ["credit"], "why": "loan"},
+                  CreditPlan={"use_statement": False, "policy_question": "LTV for Rs 40L?"},
+                  Finding=finding("approve", "Low band"),
+                  tools={"credit": LOW, "policy": {"answerable": True, "claims": []}})
+    out = co.run({"case_id": "c1", "application": APP})
+    assert calls == [("credit", "score_customer", {"features": APP}),
+                     ("policy", "ask_policy", {"question": "LTV for Rs 40L?"})]
+    assert out["ran"] == ["credit"] and out["recommendation"] == "approve"
+    assert out["llm_calls"] == 3  # route, credit plan, credit finding
 
 
-def test_plan_drops_tools_without_input_and_repeats(fake):
+def test_fraud_block_skips_credit(fake):
     script, calls = fake
-    script.update(
-        Plan={"steps": [{"tool": "fraud", "why": "x"}, {"tool": "credit", "why": "x"},
-                        {"tool": "credit", "why": "again"}]},
-        Decision={"recommendation": "approve", "reasons": ["ok"]},
-        tools={"credit": LOW_RISK})
-    out = co.run({"application": APPLICATION})  # no transaction_id: fraud is dropped
-    assert [c[0] for c in calls] == ["credit"] and len(out["plan"]) == 1
+    script.update(Route={"agents": ["credit", "fraud"], "why": "both"},
+                  Finding=finding("block"), tools={"fraud": BLOCK})
+    out = co.run({"transaction_id": 3506846, "application": APP})
+    assert out["route"] == ["fraud", "credit"] and out["ran"] == ["fraud"]
+    assert out["recommendation"] == "block" and [c[0] for c in calls] == ["fraud"]
 
 
-def test_fraud_block_overrides_the_llm(fake):
+def test_mixed_case_most_severe_finding_wins(fake):
     script, _ = fake
-    script.update(Plan={"steps": [{"tool": "fraud", "why": "x"}]},
-                  Decision={"recommendation": "approve", "reasons": ["looks fine"]},
-                  tools={"fraud": {"decision": "block", "ensemble_score": 0.58}})
-    out = co.run({"transaction_id": 3525759})
+    script.update(Route={"agents": ["fraud", "credit"], "why": "both"}, CreditPlan=NO_EXTRA,
+                  Finding=[finding("approve"), finding("decline", "High band")],
+                  tools={"fraud": ALLOW, "credit": HIGH})
+    out = co.run({"transaction_id": 3544847, "application": APP})
+    assert out["ran"] == ["fraud", "credit"] and out["recommendation"] == "decline"
+
+
+def test_route_needs_inputs(fake):
+    script, calls = fake
+    script.update(Route={"agents": ["fraud", "credit"], "why": "fraud check asked"},
+                  CreditPlan=NO_EXTRA, Finding=finding("approve"), tools={"credit": LOW})
+    out = co.run({"application": APP, "question": "Check this applicant for fraud"})
+    assert out["route"] == ["credit"] and "fraud" not in [c[0] for c in calls]
+
+
+def test_fraud_suggestion_comes_from_the_model_not_the_llm(fake):
+    script, _ = fake
+    script.update(Route={"agents": ["fraud"], "why": "txn"}, Finding=finding("approve"),
+                  tools={"fraud": BLOCK})
+    out = co.run({"transaction_id": 3496532})
     assert out["recommendation"] == "block" and "hard rule" in out["reasons"][-1]
+
+
+@pytest.mark.parametrize("credit,expected", [(HIGH, "decline"), (LOW, "approve"),
+                                             ({"probability": 0.07, "risk_band": "Medium"},
+                                              "refer")])
+def test_medium_band_always_refers(fake, credit, expected):
+    script, _ = fake
+    llm = {"High": "decline", "Low": "approve", "Medium": "approve"}[credit["risk_band"]]
+    script.update(Route={"agents": ["credit"], "why": "loan"}, CreditPlan=NO_EXTRA,
+                  Finding=finding(llm), tools={"credit": credit})
+    assert co.run({"application": APP})["recommendation"] == expected
+
+
+def test_no_credit_score_means_no_credit_decision(fake):
+    script, _ = fake
+    script.update(Route={"agents": ["credit"], "why": "statement"},
+                  CreditPlan={"use_statement": True, "policy_question": ""},
+                  Finding=finding("approve", "Stable salary"),
+                  tools={"categoriser": {"rows": [], "truncated": False}})
+    out = co.run({"statement": [{"narration": "NEFT/CR/SALARY", "direction": "credit"}]})
+    assert out["recommendation"] == "refer" and "No credit score" in out["reasons"][-1]
 
 
 @pytest.mark.parametrize("failure", [{"error": "GEMINI_API_KEY is empty"}, RuntimeError("down")])
 def test_failed_tool_means_refer_not_approve(fake, failure):
     script, _ = fake
-    script.update(Plan={"steps": [{"tool": "credit", "why": "x"},
-                                  {"tool": "policy", "why": "x", "question": "q"}]},
-                  Decision={"recommendation": "approve", "reasons": ["Low credit risk"]},
-                  tools={"credit": LOW_RISK, "policy": failure})
-    out = co.run({"application": APPLICATION})
+    script.update(Route={"agents": ["credit"], "why": "loan"},
+                  CreditPlan={"use_statement": False, "policy_question": "q"},
+                  Finding=finding("approve"), tools={"credit": LOW, "policy": failure})
+    out = co.run({"application": APP})
     assert out["recommendation"] == "refer" and "policy" in out["errors"]
     assert "credit" in out["results"]  # the other tool still ran
 
 
-def test_step_cap(fake, monkeypatch):
+def test_empty_case_is_referred(fake):
     script, calls = fake
-    monkeypatch.setattr(co, "MAX_STEPS", 1)
-    script.update(Plan={"steps": [{"tool": "credit", "why": "x"},
-                                  {"tool": "categoriser", "why": "x"}]},
-                  Decision={"recommendation": "refer", "reasons": ["partial"]},
-                  tools={"credit": LOW_RISK, "categoriser": {"rows": []}})
-    co.run({"application": APPLICATION, "statement": [{"narration": "x", "direction": "debit"}]})
-    assert len(calls) == 1
-
-
-def test_no_credit_score_means_no_credit_decision(fake):
-    script, _ = fake
-    script.update(Plan={"steps": [{"tool": "categoriser", "why": "income"}]},
-                  Decision={"recommendation": "approve", "reasons": ["Stable salary"]},
-                  tools={"categoriser": {"rows": [], "truncated": False}})
-    out = co.run({"statement": [{"narration": "NEFT/CR/SALARY", "direction": "credit"}]})
-    assert out["recommendation"] == "refer" and "No credit score" in out["reasons"][-1]
+    script.update(Route={"agents": [], "why": "nothing"})
+    out = co.run({"case_id": "empty"})
+    assert out["recommendation"] == "refer" and calls == [] and out["ran"] == []

@@ -1,7 +1,7 @@
 """Run one sample case through the coordinator.  Run:  python scripts/run_case.py loan
 
-Cases: loan, fraud, statement. Uses real tools and Gemini: about 2 Gemini calls per case,
-plus 3-7 when the plan asks the policy tool.
+Cases: loan, fraud, statement. Uses real tools and Gemini: 2 Gemini calls for a transaction, 3 for a loan,
+plus 3-7 when the credit agent asks the policy tool.
 """
 
 import json
@@ -20,5 +20,5 @@ CASES = {
 }
 
 out = run(CASES[sys.argv[1] if len(sys.argv) > 1 else "loan"])
-print(json.dumps({k: out.get(k) for k in ("plan", "errors", "recommendation", "reasons",
-                                          "llm_calls")}, indent=2, ensure_ascii=False))
+print(json.dumps({k: out.get(k) for k in ("route", "ran", "errors", "recommendation",
+                                          "reasons", "llm_calls")}, indent=2, ensure_ascii=False))

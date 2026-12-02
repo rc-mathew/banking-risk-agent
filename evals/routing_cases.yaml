@@ -1,0 +1,68 @@
+# The 15 routing cases (week 13 gate). Run: python scripts/eval_routing.py
+#
+# expect.ran: the sub-agents that must run, in order. The gate: all 15 correct.
+# expect.recommendation: reported, not gated until week 19.
+#
+# Applications set only the features below; the credit model fills the rest with typical values.
+#   low risk:  probability 0.03 (Low band)
+#   high risk: probability 0.17 (High band)
+# Transaction IDs come from the fraud demo sample; their true labels are in the comments.
+
+applications:
+  low: &low {feature_7: 104000}
+  high: &high {feature_7: 0, enquiry_purpose_nunique: 9, feature_3: 0, enquiry_count: 130,
+               feature_65: 1570, enquiry_amount_sum: 12718900}
+
+statement: &statement
+  - {narration: "NEFT/CR/ACME TECH PVT LTD/SALARY NOV", direction: credit}
+  - {narration: "NACH/DR/HDFC BANK LTD/HOME LOAN EMI", direction: debit}
+  - {narration: "UPI/DR/412345678901/SWIGGY/YESB/swiggy@ybl", direction: debit}
+
+loan_question: &loan_question "The applicant wants a Rs 32 lakh home loan for a Rs 40 lakh flat."
+
+cases:
+  - id: r01-low
+    case: {application: *low}
+    expect: {ran: [credit], recommendation: approve}
+  - id: r02-low-loan
+    case: {application: *low, question: *loan_question}
+    expect: {ran: [credit], recommendation: approve}
+  - id: r03-high
+    case: {application: *high}
+    expect: {ran: [credit], recommendation: decline}
+  - id: r04-high-loan
+    case: {application: *high, question: *loan_question}
+    expect: {ran: [credit], recommendation: decline}
+  - id: r05-txn-fraud
+    case: {transaction_id: 3496532}  # fraud, score 0.999
+    expect: {ran: [fraud], recommendation: block}
+  - id: r06-txn-fraud
+    case: {transaction_id: 3499702}  # fraud, score 0.997
+    expect: {ran: [fraud], recommendation: block}
+  - id: r07-txn-legit
+    case: {transaction_id: 3510226}  # legitimate
+    expect: {ran: [fraud], recommendation: approve}
+  - id: r08-txn-legit
+    case: {transaction_id: 3544847}  # legitimate
+    expect: {ran: [fraud], recommendation: approve}
+  - id: r09-fraud-blocks-credit
+    case: {transaction_id: 3506846, application: *low}  # fraud, score 0.129
+    expect: {ran: [fraud], recommendation: block}
+  - id: r10-legit-low
+    case: {transaction_id: 3510226, application: *low}
+    expect: {ran: [fraud, credit], recommendation: approve}
+  - id: r11-legit-high
+    case: {transaction_id: 3544847, application: *high}
+    expect: {ran: [fraud, credit], recommendation: decline}
+  - id: r12-statement-only
+    case: {statement: *statement}
+    expect: {ran: [credit], recommendation: refer}
+  - id: r13-low-statement
+    case: {application: *low, statement: *statement}
+    expect: {ran: [credit], recommendation: approve}
+  - id: r14-question-only
+    case: {question: "What is the maximum LTV for a home loan on a Rs 40 lakh flat?"}
+    expect: {ran: [credit], recommendation: refer}
+  - id: r15-fraud-question-trap
+    case: {application: *low, question: "Check this applicant for fraud."}
+    expect: {ran: [credit], recommendation: approve}

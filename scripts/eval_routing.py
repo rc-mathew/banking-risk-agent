@@ -1,0 +1,31 @@
+"""Week 13 gate: run the 15 routing cases through the real agent.  Run:  python scripts/eval_routing.py
+
+Uses real tools and Gemini: about 80-110 Gemini calls in all (the policy tool's included),
+a fifth of the free daily quota. Exits 1 unless every case runs the expected sub-agents.
+Pass case ids to run only those:  python scripts/eval_routing.py r05-txn-fraud r09-fraud-blocks-credit
+"""
+
+import sys
+from pathlib import Path
+
+import yaml
+
+from risk_agent.coordinator import run
+
+CASES = Path(__file__).resolve().parents[1] / "evals" / "routing_cases.yaml"
+
+cases = yaml.safe_load(CASES.read_text(encoding="utf-8"))["cases"]
+only = set(sys.argv[1:])
+routed = decided = total = 0
+for c in cases:
+    if only and c["id"] not in only:
+        continue
+    out = run({"case_id": c["id"], **c["case"]})
+    route_ok = out["ran"] == c["expect"]["ran"]
+    rec_ok = out["recommendation"] == c["expect"]["recommendation"]
+    total, routed, decided = total + 1, routed + route_ok, decided + rec_ok
+    print(f"{'PASS' if route_ok else 'FAIL'}  {c['id']:<26} ran={out['ran']} "
+          f"rec={out['recommendation']}{'' if rec_ok else ' (expected ' + c['expect']['recommendation'] + ')'}"
+          f"  llm_calls={out['llm_calls']}  errors={list(out['errors'])}")
+print(f"\nRouting: {routed}/{total}   Recommendation: {decided}/{total} (not gated yet)")
+raise SystemExit(0 if routed == total else 1)
