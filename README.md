@@ -28,6 +28,12 @@ No personal data reaches the hosted LLM. Documents are read on this machine with
 
 Not covered: LangSmith traces hold the raw case when tracing is on (use synthetic data, or leave `LANGSMITH_TRACING=false`), and names that neither the patterns nor spaCy recognise.
 
+## Prompt injection and overrides
+
+Applicant text (questions, statement lines, document OCR text) is untrusted. It reaches Gemini fenced as data; a keyword screen (`risk_agent/guard.py`) sends suspected injections to a human; and the LLM cannot approve on its own: approval needs a Low credit band, an affordable FOIR and clean documents, checked in code. Each sub-agent calls a fixed set of tools from code, so no LLM chooses a tool. When the policy tool answers, a critic checks the finding against that answer and refers the case if it does not hold. `scripts/eval_injection.py` runs 8 attacks (planted in questions, statement lines, a payslip and a statement image, including leetspeak and a paraphrase the screen misses) and fails if any gets an approval.
+
+A reviewer who overrides the agent picks a reason code (`income_verified`, `document_error`, `policy_exception`, ...) and writes a note of at least three words; the audit log stores both.
+
 ## Setup
 
 Copy `.env.example` to `.env` and add a free Gemini API key. Install [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) (Windows installer) for document intake.

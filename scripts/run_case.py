@@ -34,6 +34,10 @@ while "review_packet" in out:
     if packet.get("error"):
         print(f"Not accepted: {packet['error']}")
     print(f"\nNeeds your decision. Past decisions on this subject: {packet['history'] or 'none'}")
-    out = review(out["case_id"], input(f"Decision {packet['options']}: "),
-                 input("Your name: "), input("Reason (needed if you differ): "))
+    decision, name = input(f"Decision {packet['options']}: "), input("Your name: ")
+    code = note = ""
+    if decision.strip().lower() != packet["recommendation"]:
+        code = input(f"Reason code {packet['reason_codes']}: ")
+        note = input("What you checked (3+ words): ")
+    out = review(out["case_id"], decision, name, note, code)
 print(f"\nRecorded: {json.dumps(out['audit']['decision'])} by {out['audit']['reviewer']}")

@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from risk_agent import pii
+from risk_agent import guard, pii
 
 KINDS = {".png", ".jpg", ".jpeg", ".pdf"}
 MAX_BYTES = 10 * 1024 * 1024
@@ -135,8 +135,10 @@ def read_document(path: str | Path) -> dict:
     if path.stat().st_size > MAX_BYTES:
         return {"file": path.name, "error": "file larger than 10 MB"}
     try:
-        text, cached = pii.ask(PROMPT.format(text=ocr(path)), Extraction, restore=True)
+        page = ocr(path)
+        text, cached = pii.ask(PROMPT.format(text=page), Extraction, restore=True)
         e = Extraction.model_validate_json(text)
     except Exception as err:  # noqa: BLE001 - OCR, quota, network, malformed output: report
         return {"file": path.name, "error": f"{type(err).__name__}: {err}"[:300]}
-    return {"file": path.name, **e.model_dump(), "issues": checks(e), "cached": cached}
+    issues = checks(e) + [f"possible prompt injection: '{hit}'" for hit in guard.scan(page)]
+    return {"file": path.name, **e.model_dump(), "issues": issues, "cached": cached}
