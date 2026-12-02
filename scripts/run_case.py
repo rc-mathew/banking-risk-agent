@@ -1,0 +1,24 @@
+"""Run one sample case through the coordinator.  Run:  python scripts/run_case.py loan
+
+Cases: loan, fraud, statement. Uses real tools and Gemini: about 2 Gemini calls per case,
+plus 3-7 when the plan asks the policy tool.
+"""
+
+import json
+import sys
+
+from risk_agent.coordinator import run
+
+CASES = {
+    "loan": {"case_id": "loan-1", "application": {"enquiry_count": 3},
+             "question": "Applicant wants a Rs 32 lakh home loan for a Rs 40 lakh flat."},
+    "fraud": {"case_id": "txn-1", "transaction_id": 3525759},
+    "statement": {"case_id": "stmt-1", "statement": [
+        {"narration": "NEFT/CR/ACME TECH PVT LTD/SALARY NOV", "direction": "credit"},
+        {"narration": "NACH/DR/HDFC BANK LTD/HOME LOAN EMI", "direction": "debit"},
+        {"narration": "UPI/DR/412345678901/SWIGGY/YESB/swiggy@ybl", "direction": "debit"}]},
+}
+
+out = run(CASES[sys.argv[1] if len(sys.argv) > 1 else "loan"])
+print(json.dumps({k: out.get(k) for k in ("plan", "errors", "recommendation", "reasons",
+                                          "llm_calls")}, indent=2, ensure_ascii=False))
