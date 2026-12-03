@@ -61,7 +61,7 @@ Each model's serving code is copied into `src/risk_agent/<name>/` (the policy RA
 
 No personal data reaches the hosted LLM. Documents are read on this machine with Tesseract OCR; every prompt to Gemini is masked first with Presidio, spaCy's small English model and Indian patterns (PAN, Aadhaar, UPI IDs, phone and account numbers, names in documents and in transfer narrations), each value replaced by a placeholder such as `<PERSON_1>`. Values read from documents are put back locally, for the local categoriser. `scripts/eval_pii.py` runs 7 cases with planted personal data and fails on any leak.
 
-Not covered: LangSmith traces hold the raw case when tracing is on (use synthetic data, or leave `LANGSMITH_TRACING=false`), and names that neither the patterns nor spaCy recognise.
+Not covered: LangSmith traces hold the raw case when tracing is on (use synthetic data, or set `LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true` to keep only the trace tree and timings), and names that neither the patterns nor spaCy recognise.
 
 ## Prompt injection and overrides
 
