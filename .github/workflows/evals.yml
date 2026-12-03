@@ -25,8 +25,8 @@ jobs:
       LLM_CACHE: ${{ inputs.fresh && 'off' || 'on' }}
       LLM_MAX_RPM: "12"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
@@ -45,7 +45,7 @@ jobs:
             echo "::endgroup::"
           done
           exit $status
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: eval-output
