@@ -354,3 +354,17 @@ def test_gemini_down_ends_in_refer_never_approve(fake):
     out = co.run({"application": APP})
     assert out["ran"] == ["credit"] and out["recommendation"] == "refer"
     assert "gemini" in out["errors"]
+
+
+def test_a_paused_review_survives_a_restart(fake):
+    script, _ = fake
+    loan(script, HIGH, "decline")
+    co.run({"case_id": "p1", "application": APP})
+    co._apps.clear()  # a new process: nothing in memory, only the SQLite file
+    assert [p["case_id"] for p in co.pending()] == ["p1"]
+    done = co.review("p1", "decline", "Reuben")
+    assert done["audit"]["decision"] == "decline" and co.pending() == []
+
+
+def test_no_cases_pending_on_a_new_database():
+    assert co.pending() == []

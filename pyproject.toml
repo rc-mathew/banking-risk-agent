@@ -13,6 +13,8 @@ authors = [{ name = "Reuben C Mathew" }]
 dependencies = [
     "mcp>=2,<3",
     "langgraph>=1.0",
+    "langgraph-checkpoint-sqlite>=3",
+    "streamlit>=1.40",
     "python-dotenv>=1.0",
     # Credit model. It was pickled with scikit-learn 1.9; stay on that minor version.
     "scikit-learn>=1.9,<1.10",

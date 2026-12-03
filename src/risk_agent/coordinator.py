@@ -18,10 +18,11 @@ the LLM says. When the policy tool answered, a critic checks the finding against
 from __future__ import annotations
 
 import json
+import sqlite3
 import uuid
 from typing import Literal, TypedDict
 
-from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from pydantic import BaseModel, Field
@@ -405,9 +406,32 @@ graph.add_edge("credit", "combine")
 graph.add_conditional_edges("combine", after_combine, ["human_review", "record"])
 graph.add_edge("human_review", "record")
 graph.add_edge("record", END)
-# shortcut: paused cases live in this process's memory; use a SQLite checkpointer when a UI
-# must resume a review in another process (week 21).
-app = graph.compile(checkpointer=InMemorySaver())
+_apps: dict[str, object] = {}
+
+
+def _app():
+    """The graph, with paused cases saved in SQLite beside the case log, so a review can be
+    given after a restart or from the UI's process. One compiled graph per database file."""
+    db = str(memory.DB.with_name(memory.DB.stem + "_checkpoints.db"))
+    if db not in _apps:
+        memory.DB.parent.mkdir(parents=True, exist_ok=True)
+        saver = SqliteSaver(sqlite3.connect(db, check_same_thread=False))
+        saver.setup()  # create the tables now: pending() may read before the first case
+        _apps[db] = graph.compile(checkpointer=saver)
+    return _apps[db]
+
+
+def pending() -> list[dict]:
+    """The review packets of every case waiting for a reviewer, oldest first."""
+    app = _app()
+    ids = [r[0] for r in app.checkpointer.conn.execute(
+        "SELECT thread_id FROM checkpoints GROUP BY thread_id ORDER BY MIN(checkpoint_id)")]
+    out = []
+    for case_id in ids:
+        state = app.get_state({"configurable": {"thread_id": case_id}})
+        if state.next == ("human_review",) and state.tasks and state.tasks[0].interrupts:
+            out.append(state.tasks[0].interrupts[0].value)
+    return out
 
 
 def _config(case_id: str, kinds: list[str] | None = None) -> dict:
@@ -420,7 +444,7 @@ def run(case: CaseState) -> CaseState:
     has `review_packet`. With LANGSMITH_TRACING=true in .env, each run is one trace."""
     case = {"case_id": uuid.uuid4().hex[:8], **case}
     kinds = [k for k in ("application", "transaction_id", "statement") if case.get(k)]
-    return _with_packet(app.invoke(case, _config(case["case_id"], kinds)))
+    return _with_packet(_app().invoke(case, _config(case["case_id"], kinds)))
 
 
 def review(case_id: str, decision: str, reviewer: str, reason: str = "",
@@ -431,7 +455,7 @@ def review(case_id: str, decision: str, reviewer: str, reason: str = "",
     recorded and finished."""
     answer = {"decision": decision, "reviewer": reviewer, "reason": reason,
               "reason_code": reason_code}
-    return _with_packet(app.invoke(Command(resume=answer), _config(case_id)))
+    return _with_packet(_app().invoke(Command(resume=answer), _config(case_id)))
 
 
 def _with_packet(out: dict) -> dict:

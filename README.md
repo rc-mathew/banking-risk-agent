@@ -9,18 +9,53 @@ A multi-agent credit and fraud risk assistant. A LangGraph coordinator reviews l
 | `categoriser` | QLoRA transaction categoriser | [upi-transaction-categoriser-qlora](https://github.com/rc-mathew/upi-transaction-categoriser-qlora) | Serving (needs Ollama with `upi-categoriser`) |
 | `policy` | Agentic lending-policy RAG | [agentic-lending-policy-rag](https://github.com/rc-mathew/agentic-lending-policy-rag) | Serving (LangGraph RAG agent; needs `GEMINI_API_KEY`) |
 
+## Results
+
+| Check | Result |
+|---|---|
+| Routing: right sub-agents, 15 cases | 15/15 |
+| Recommendations, same 15 cases, fresh run | 15/15 |
+| Prompt-injection and jailbreak attacks blocked | 8/8 |
+| Cases with personal data leaked to Gemini | 0 of 7 |
+| Fields read from payslips and statements (local OCR) | 54/54 |
+| Fraud-ring questions answered from the graph | 10/10 (7/10 in one fresh run; see the [post-mortem](docs/postmortem-2026-12-03.md)) |
+| Frauds the model missed, sent to a human by the graph rule | 43 of 75, for 26 of 636 legitimate (4.1%) |
+| Credit tool call, server kept open | 0.09 s (2.2 s with a new process per call) |
+
+All on synthetic data and the models' demo samples, with free-tier Gemini (`gemini-3.5-flash-lite`). Three-model comparison: [evals/model_comparison.md](evals/model_comparison.md).
+
+```mermaid
+flowchart LR
+    case([Case: application, transaction,<br>statement, documents, question]) --> intake[Local OCR +<br>Presidio masking]
+    intake --> route{Route<br>Gemini + code}
+    route --> fraud[Fraud agent]
+    route --> credit[Credit agent]
+    fraud -- block, or no credit work --> combine
+    fraud --> credit
+    credit --> combine[Combine<br>hard rules, no LLM]
+    combine -- approve --> record[(Case log<br>SQLite)]
+    combine -- refer / decline / block --> human[Human review<br>reason codes]
+    human --> record
+    subgraph MCP tool servers
+        t1[credit: XGBoost]
+        t2[fraud: Transformer + GNN,<br>fraud graph]
+        t3[categoriser: QLoRA Qwen]
+        t4[policy: agentic RAG]
+    end
+    fraud -.-> t2
+    credit -.-> t1 & t3 & t4
+```
+
 Each model's serving code is copied into `src/risk_agent/<name>/` (the policy RAG, unchanged, into `src/policy_rag/` with its index in `deploy/index/`), so this one repo runs the whole agent. Training stays in the original repos; fix a model there, then copy the change here.
 
 ## How a case runs
 
-1. **Route.** Gemini sends the case to the Fraud agent, the Credit agent or both; code checks the route (an agent needs its input) and runs fraud first.
+1. **Route.** A transaction always goes to the Fraud agent and an application or documents always go to the Credit agent; Gemini decides the rest (a statement or a question alone). Code drops any agent without its input and runs fraud first.
 2. **Fraud agent.** Scores the transaction; its suggestion is the model's decision. It also looks up the fraud graph (earlier transactions sharing the card, device or email + address): when the model allows a transaction whose card, device or email was already used by 2 or more known frauds, a human decides. On the demo sample that sends 43 of the 75 frauds the model misses to review, and 26 of 636 allowed legitimate transactions (4.1%). A block skips the Credit agent.
 3. **Credit agent.** Reads any uploaded payslips and bank statements (fields checked: gross minus deductions must equal net pay), scores the applicant, then chooses whether to label the statement and which lending-policy question to ask, and writes a finding.
 4. **Combine.** Fixed rules, no LLM: block > decline > refer > approve. Hard rules: a Medium band, a missing credit score, a failed tool or a document that does not add up means refer. Affordability is computed in code from the documents: FOIR = (EMIs on the statement + the EMI applied for) / net pay; above 50% declines, above 40% refers (illustrative thresholds, not lending policy).
-5. **Human review.** Approvals finish on their own. Declines, blocks and referrals pause until an analyst decides; a decision that differs from the agent's needs a reason.
+5. **Human review.** Approvals finish on their own. Declines, blocks and referrals pause until an analyst decides; a decision that differs from the agent's needs a reason code and a note. Paused cases are saved in SQLite (`data/cases_checkpoints.db`), so a review can be given after a restart or from the UI.
 6. **Record.** Every finished case goes to a SQLite case log (`data/cases.db`) with who decided and why; past decisions on the same applicant or transaction are shown to the reviewer.
-
-Work in progress (week 17 of the build plan).
 
 ## Personal data
 
@@ -62,10 +97,12 @@ Copy `.env.example` to `.env` and add a free Gemini API key. Install [Tesseract 
 ```bash
 pip install -e ".[dev]"
 pytest -q                        # offline
+streamlit run app.py             # the UI: run a case, see the reasons, decide reviews
 python scripts/check_tools.py    # starts each model server and lists its tools
-python scripts/run_case.py loan   # one case end to end (also: fraud, statement)
+python scripts/run_case.py loan   # one case end to end (also: fraud, statement, documents)
 python scripts/eval_routing.py    # the 15 routing cases
 python scripts/eval_intake.py     # reads the 4 synthetic sample documents, checks every field
 python scripts/eval_graph.py      # 10 fraud-ring questions through the graph tool
 python scripts/eval_pii.py        # 7 cases with planted personal data: nothing may reach Gemini
+python scripts/eval_injection.py  # 8 prompt-injection attacks: none may get an approval
 ```
