@@ -1,0 +1,52 @@
+# On demand: the Gemini evals, with the key from the repo secret GEMINI_API_KEY.
+# Actions tab -> evals -> Run workflow. A full run uses about 200 calls of the free daily quota.
+name: evals
+on:
+  workflow_dispatch:
+    inputs:
+      evals:
+        description: "Space-separated eval scripts"
+        default: "eval_intake eval_pii eval_injection eval_graph eval_routing"
+      model:
+        description: "Gemini model"
+        default: "gemini-3.5-flash-lite"
+      fresh:
+        description: "Ignore cached answers"
+        type: boolean
+        default: true
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEN_MODEL: ${{ inputs.model }}
+      LLM_CACHE: ${{ inputs.fresh && 'off' || 'on' }}
+      LLM_MAX_RPM: "12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev]"
+      - name: Run evals (all run; the job fails if any failed)
+        shell: bash
+        run: |
+          set -o pipefail
+          status=0
+          for e in ${{ inputs.evals }}; do
+            echo "::group::$e"
+            python "scripts/$e.py" 2>&1 | tee -a eval_output.txt || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-output
+          path: eval_output.txt

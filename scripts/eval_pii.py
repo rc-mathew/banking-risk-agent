@@ -7,6 +7,7 @@ calls. Exits 1 on any leak.
 """
 
 import json
+import os
 from pathlib import Path
 
 import yaml
@@ -14,7 +15,7 @@ import yaml
 from risk_agent import coordinator, memory, pii
 
 ROOT = Path(__file__).resolve().parents[1]
-memory.DB = ROOT / "data" / "eval_pii.db"  # keep eval cases out of the real case log
+memory.DB = Path(os.getenv("RISK_AGENT_DB") or ROOT / "data" / "eval_pii.db")  # not the real case log
 
 sent: list[str] = []
 real_generate, real_call_tool = pii.generate, coordinator.call_tool

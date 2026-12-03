@@ -1,7 +1,8 @@
 """Week 13 gate: run the 15 routing cases through the real agent.  Run:  python scripts/eval_routing.py
 
 Uses real tools and Gemini: about 80-110 Gemini calls in all (the policy tool's included),
-a fifth of the free daily quota. Exits 1 unless every case runs the expected sub-agents.
+a fifth of the free daily quota. Exits 1 unless every case runs the expected sub-agents and
+gets the expected recommendation (gated from week 19).
 Pass case ids to run only those:  python scripts/eval_routing.py r05-txn-fraud r09-fraud-blocks-credit
 """
 
@@ -29,5 +30,7 @@ for c in cases:
           f"  llm_calls={out['llm_calls']}  errors={list(out['errors'])}")
     if not rec_ok:
         print("      last reason: " + (out["reasons"] or ["-"])[-1][:200])
-print(f"\nRouting: {routed}/{total}   Recommendation: {decided}/{total} (not gated yet)")
-raise SystemExit(0 if routed == total else 1)
+        if policy := out["results"].get("policy"):
+            print(f"      policy: {policy.get('question')!r} answerable={policy.get('answerable')}")
+print(f"\nRouting: {routed}/{total}   Recommendation: {decided}/{total}")
+raise SystemExit(0 if routed == decided == total else 1)

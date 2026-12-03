@@ -1,0 +1,23 @@
+# Every push: lint and the offline tests (no Gemini, no key needed).
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Tesseract (OCR tests)
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+      - name: Install (CPU-only torch keeps it small)
+        run: |
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[dev]"
+      - run: ruff check src tests scripts
+      - run: pytest -q

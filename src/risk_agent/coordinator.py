@@ -101,7 +101,8 @@ A question alone never needs the fraud agent unless there is a transaction_id.
 CREDIT_PLAN_PROMPT = """You are the credit agent of a bank. Decide the checks after the credit score.
 Label the statement only if the case has one. Ask a policy question only if a lending rule
 (LTV, FOIR, EMI caps, eligibility) could change the outcome; answer the analyst's question if
-there is one.
+there is one. Write it as a standalone question that names the loan type and the amount, e.g.
+"What is the maximum LTV for an individual housing loan of Rs 32 lakh?"
 
 {case}
 
@@ -268,6 +269,8 @@ def credit_agent(state: CaseState) -> dict:
                        {"transactions": s["statement"]}))
     if plan.policy_question.strip():
         s.update(_tool(s, "policy", "policy", "ask_policy", {"question": plan.policy_question}))
+        if "policy" in s["results"]:  # keep the question beside its answer, for the audit
+            s["results"]["policy"] = {"question": plan.policy_question, **s["results"]["policy"]}
     afford = affordability(s, first_doc_row)
     if afford is not None:
         s["results"] = {**s["results"], "affordability": afford}

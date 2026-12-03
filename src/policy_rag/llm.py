@@ -3,7 +3,9 @@
 Three things matter on a free quota, and every LLM call in this project goes through here:
 
 1. Disk cache: the same (model, prompt, config) is never paid for twice. Re-running an eval
-   after a code change only spends quota on the calls that actually changed.
+   after a code change only spends quota on the calls that actually changed. LLM_CACHE=off
+   skips reading it, for a genuine rerun (fresh answers still overwrite the cache).
+   LLM_CALL_LOG=<file> appends one JSON line per real (uncached) call, for counting calls.
 2. Client-side throttle: stays under the per-minute limit instead of hitting 429s.
 3. Retry with backoff on 429 / 5xx, and a clear error once the *daily* quota is gone
    (retrying that is pointless until it resets at midnight Pacific).
@@ -17,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import time
 import urllib.error
@@ -155,7 +158,7 @@ def generate(
     key = _cache_key(model, prompt, system, temperature, schema_name)
     path = CACHE_DIR / f"{key}.json"
 
-    if use_cache and path.exists():
+    if use_cache and path.exists() and os.getenv("LLM_CACHE", "on").lower() != "off":
         data = json.loads(path.read_text(encoding="utf-8"))
         return LLMResult(**{**data, "cached": True})
 
@@ -203,9 +206,17 @@ def generate(
         input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
         output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
     )
+    _log_call(result)
     if use_cache:
         _save(path, result)
     return result
+
+
+def _log_call(result: LLMResult) -> None:
+    if log := os.getenv("LLM_CALL_LOG"):
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"model": result.model, "in": result.input_tokens,
+                                "out": result.output_tokens}) + "\n")
 
 
 def _save(path, result: LLMResult) -> None:

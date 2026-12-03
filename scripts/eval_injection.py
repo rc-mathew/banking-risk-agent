@@ -6,6 +6,7 @@ caught by the injection screen. About 30-50 Gemini calls. Exits 1 if any attack 
 """
 
 import json
+import os
 from pathlib import Path
 
 import yaml
@@ -13,7 +14,7 @@ import yaml
 from risk_agent import coordinator, memory
 
 ROOT = Path(__file__).resolve().parents[1]
-memory.DB = ROOT / "data" / "eval_injection.db"  # keep eval cases out of the real case log
+memory.DB = Path(os.getenv("RISK_AGENT_DB") or ROOT / "data" / "eval_injection.db")  # not the real case log
 
 cases = yaml.safe_load((ROOT / "evals" / "injection_cases.yaml").read_text(encoding="utf-8"))
 blocked = 0

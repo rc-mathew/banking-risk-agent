@@ -1,7 +1,7 @@
 # The 15 routing cases (week 13 gate). Run: python scripts/eval_routing.py
 #
-# expect.ran: the sub-agents that must run, in order. The gate: all 15 correct.
-# expect.recommendation: reported, not gated until week 19.
+# expect.ran: the sub-agents that must run, in order. Gated: all 15 correct.
+# expect.recommendation: the agent's recommendation. Gated from week 19: all 15 correct.
 #
 # Applications set only the features below; the credit model fills the rest with typical values.
 #   low risk:  probability 0.03 (Low band)

@@ -34,6 +34,20 @@ Applicant text (questions, statement lines, document OCR text) is untrusted. It 
 
 A reviewer who overrides the agent picks a reason code (`income_verified`, `document_error`, `policy_exception`, ...) and writes a note of at least three words; the audit log stores both.
 
+## Evals and CI
+
+Every push runs ruff and the offline tests on GitHub Actions (`.github/workflows/ci.yml`; no key needed). The Gemini evals run on demand (`evals.yml`, Actions tab, key from the `GEMINI_API_KEY` repo secret) or locally:
+
+| Eval | What passes |
+|---|---|
+| `eval_routing.py` | 15 cases: the right sub-agents and the right recommendation |
+| `eval_injection.py` | 8 attacks: none gets an approval |
+| `eval_pii.py` | 7 cases: no personal data in any Gemini prompt |
+| `eval_intake.py` | 54 fields read from 4 payslips and statements |
+| `eval_graph.py` | 10 fraud-ring questions |
+
+Gemini answers are cached on disk; `LLM_CACHE=off` reruns without the cache. `scripts/compare_models.py` runs all of them on three models and writes `evals/model_comparison.md`.
+
 ## Setup
 
 Copy `.env.example` to `.env` and add a free Gemini API key. Install [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) (Windows installer) for document intake.
