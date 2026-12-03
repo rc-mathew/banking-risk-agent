@@ -9,6 +9,10 @@ A multi-agent credit and fraud risk assistant. A LangGraph coordinator reviews l
 | `categoriser` | QLoRA transaction categoriser | [upi-transaction-categoriser-qlora](https://github.com/rc-mathew/upi-transaction-categoriser-qlora) | Serving (needs Ollama with `upi-categoriser`) |
 | `policy` | Agentic lending-policy RAG | [agentic-lending-policy-rag](https://github.com/rc-mathew/agentic-lending-policy-rag) | Serving (LangGraph RAG agent; needs `GEMINI_API_KEY`) |
 
+## Demo
+
+No live link: the agent runs four models at once (about 2 GB of memory with all of them loaded), above what free hosting reliably gives, and a public demo would spend the free Gemini quota on every visitor. Run it locally with `streamlit run app.py`; a recorded walkthrough follows the script in [docs/demo_script.md](docs/demo_script.md).
+
 ## Results
 
 | Check | Result |
