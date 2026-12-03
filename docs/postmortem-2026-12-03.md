@@ -7,7 +7,7 @@ at 14:30, reusing cached answers, scored both models 10/10 and 15/15. It made ne
 for the answers that had not been cached: 10 and 25 calls.
 
 ## Why
-Only successful answers are cached. The misses in the fresh run were calls that failed: the
+Only successful answers are cached, so the misses were most likely calls that failed: the
 agent and the fraud-graph tool did not catch a Gemini error, so the case ended without the
 step's answer and was scored wrong. The likely cause is quota and overload responses during
 three back-to-back eval runs on the free tier. The exact error lines were lost: the
