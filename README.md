@@ -81,7 +81,7 @@ Every push runs ruff and the offline tests on GitHub Actions (`.github/workflows
 | `eval_intake.py` | 54 fields read from 4 payslips and statements |
 | `eval_graph.py` | 10 fraud-ring questions |
 
-Gemini answers are cached on disk; `LLM_CACHE=off` reruns without the cache. `scripts/compare_models.py` runs all of them on three models and writes `evals/model_comparison.md`.
+On GitHub Actions (3 Dec 2026, no cache): intake 54/54, no leaks 7/7, injection 8/8, graph 10/10, routing and recommendations 14/14 (the case that needs the Ollama categoriser is skipped there). Gemini answers are cached on disk; `LLM_CACHE=off` reruns without the cache. `scripts/compare_models.py` runs all of them on three models and writes `evals/model_comparison.md`.
 
 ## Failure handling
 
