@@ -30,6 +30,8 @@ for c in cases:
           f"  llm_calls={out['llm_calls']}  errors={list(out['errors'])}")
     if not rec_ok:
         print("      last reason: " + (out["reasons"] or ["-"])[-1][:200])
+        for tool, err in out["errors"].items():
+            print(f"      {tool} error: {str(err)[:300]}")
         if policy := out["results"].get("policy"):
             print(f"      policy: {policy.get('question')!r} answerable={policy.get('answerable')}")
 print(f"\nRouting: {routed}/{total}   Recommendation: {decided}/{total}")
