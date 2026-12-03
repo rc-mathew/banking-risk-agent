@@ -60,6 +60,7 @@ cases:
   - id: r13-low-statement
     case: {application: *low, statement: *statement}
     expect: {ran: [credit], recommendation: approve}
+    needs: ollama  # the categoriser runs on Ollama: skipped where it is not running (CI)
   - id: r14-question-only
     case: {question: "What is the maximum LTV for a home loan on a Rs 40 lakh flat?"}
     expect: {ran: [credit], recommendation: refer}

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import json
+import os
 import sys
 import threading
 from importlib.util import find_spec
@@ -36,7 +37,10 @@ def is_built(name: str) -> bool:
 
 
 def params(name: str) -> StdioServerParameters:
-    return StdioServerParameters(command=sys.executable, args=["-m", SERVERS[name]])
+    # The whole environment: MCP passes only a few safe variables by default, and the servers
+    # need GEMINI_API_KEY and the model settings when they come from the environment (CI).
+    return StdioServerParameters(command=sys.executable, args=["-m", SERVERS[name]],
+                                 env=dict(os.environ))
 
 
 async def _list(target) -> list[str]:
