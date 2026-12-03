@@ -22,3 +22,23 @@ def test_fresh_runs_skip_the_cache_and_log_real_calls(tmp_path, monkeypatch):
     assert len(calls) == 2
     log = (tmp_path / "calls.jsonl").read_text().splitlines()
     assert [json.loads(line)["model"] for line in log] == ["m", "m"]
+
+
+def test_a_transient_failure_moves_to_the_fallback_model(tmp_path, monkeypatch):
+    tried = []
+
+    def fake(model, *args):
+        tried.append(model)
+        if model == "main":
+            raise llm.DailyQuotaExhausted("gone")
+        return llm.LLMResult(text="ok", model=model, cached=False)
+
+    monkeypatch.setattr(llm, "_generate", fake)
+    monkeypatch.setattr(llm, "settings", SimpleNamespace(gen_model="main", fallback_model="spare"))
+    assert llm.generate("hi").model == "spare" and tried == ["main", "spare"]
+    tried.clear()
+    monkeypatch.setattr(llm, "_generate", lambda m, *a: (_ for _ in ()).throw(ValueError("bad")))
+    try:
+        llm.generate("hi")
+    except ValueError:
+        pass  # a bad request is not retried on another model

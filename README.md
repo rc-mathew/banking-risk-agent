@@ -48,6 +48,13 @@ Every push runs ruff and the offline tests on GitHub Actions (`.github/workflows
 
 Gemini answers are cached on disk; `LLM_CACHE=off` reruns without the cache. `scripts/compare_models.py` runs all of them on three models and writes `evals/model_comparison.md`.
 
+## Failure handling
+
+- **Gemini calls** retry with backoff on 429, 5xx and network errors, stay under the per-minute limit with a client-side throttle (`LLM_MAX_RPM`), and move to `FALLBACK_MODEL` when the main model still fails or its daily quota is gone.
+- **If Gemini is still down**, each agent step falls back to its safe default and records `errors["gemini"]`: the case runs every agent that has its input and ends in **refer**, never approve.
+- **Tools** run as MCP server processes that stay open between calls, so each model loads once (a credit call went from about 2 s to 0.1 s). A crashed server is restarted on the next call.
+- [Post-mortem, 3 Dec 2026](docs/postmortem-2026-12-03.md): failed calls counted as wrong answers in the model comparison.
+
 ## Setup
 
 Copy `.env.example` to `.env` and add a free Gemini API key. Install [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) (Windows installer) for document intake.

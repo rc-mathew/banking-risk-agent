@@ -17,6 +17,8 @@ def fake(monkeypatch):
     def generate(prompt, response_schema=None, **kw):
         replies = script[response_schema.__name__]
         reply = replies.pop(0) if isinstance(replies, list) else replies
+        if isinstance(reply, Exception):
+            raise reply
         return LLMResult(text=json.dumps(reply), model="fake", cached=False)
 
     def call_tool(server, tool, args):
@@ -343,3 +345,12 @@ def test_an_application_always_gets_the_credit_agent(fake):
                   tools={"fraud": ALLOW, "credit": LOW})
     out = co.run({"transaction_id": 3510226, "application": APP})
     assert out["ran"] == ["fraud", "credit"]
+
+
+def test_gemini_down_ends_in_refer_never_approve(fake):
+    script, _ = fake
+    script.update(Route=RuntimeError("quota"), CreditPlan=RuntimeError("quota"),
+                  Finding=RuntimeError("quota"), tools={"credit": LOW})
+    out = co.run({"application": APP})
+    assert out["ran"] == ["credit"] and out["recommendation"] == "refer"
+    assert "gemini" in out["errors"]

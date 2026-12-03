@@ -147,9 +147,18 @@ def _llm(prompt: str, schema: type[BaseModel]) -> str:
     return pii.ask(prompt, schema)[0]
 
 
-def _ask(state: CaseState, prompt: str, schema: type[BaseModel]) -> tuple[BaseModel, dict]:
-    out = schema.model_validate_json(_llm(prompt, schema))
-    return out, {"llm_calls": state.get("llm_calls", 0) + 1}
+def _ask(state: CaseState, prompt: str, schema: type[BaseModel],
+         default: BaseModel) -> tuple[BaseModel, dict]:
+    """Gemini's answer, or `default` if Gemini fails (quota, outage, bad JSON) after the retries
+    and the fallback model; the failure is recorded under errors["gemini"] and the case goes on.
+    Each default is the safe choice for its step, so a Gemini outage ends in refer, never
+    approve."""
+    update = {"llm_calls": state.get("llm_calls", 0) + 1}
+    try:
+        return schema.model_validate_json(_llm(prompt, schema)), update
+    except Exception as e:  # noqa: BLE001 - any LLM failure falls back to the safe default
+        errors = {**state.get("errors", {}), "gemini": f"{type(e).__name__}: {e}"[:300]}
+        return default, {**update, "errors": errors}
 
 
 def _case(state: CaseState) -> str:
@@ -176,11 +185,14 @@ def _finding(state: CaseState, agent: str, rules: str, tools: list[str]) -> tupl
     errors = {t: state["errors"][t] for t in tools if t in state.get("errors", {})}
     prompt = FINDING_PROMPT.format(agent=agent, rules=rules, case=_case(state),
                                    results=json.dumps(results), errors=json.dumps(errors))
-    return _ask(state, prompt, Finding)
+    return _ask(state, prompt, Finding, Finding(
+        suggestion="refer", reasons=["Gemini is unavailable, so there is no written finding."]))
 
 
 def route(state: CaseState) -> dict:
-    r, update = _ask(state, ROUTE_PROMPT.format(case=_case(state)), Route)
+    # Gemini down: run every agent that has its input (the code below drops the rest).
+    r, update = _ask(state, ROUTE_PROMPT.format(case=_case(state)), Route,
+                     Route(agents=["fraud", "credit"], why="Gemini unavailable: all agents"))
     has = {"fraud": bool(state.get("transaction_id")),
            "credit": any(state.get(k) for k in ("application", "statement", "question",
                                                 "documents"))}
@@ -190,7 +202,8 @@ def route(state: CaseState) -> dict:
             "credit": any(state.get(k) for k in ("application", "documents"))}
     agents = [a for a in ("fraud", "credit")
               if must[a] or (a in r.agents and has[a])]  # fraud always first
-    return {**update, "route": agents, "injection": guard.scan_case(state), "ran": [], "findings": {}, "results": {}, "errors": {},
+    return {**update, "route": agents, "injection": guard.scan_case(state), "ran": [],
+            "findings": {}, "results": {}, "errors": update.get("errors", {}),
             "history": memory.history(state)}
 
 
@@ -199,6 +212,7 @@ def fraud_agent(state: CaseState) -> dict:
     s = {**state, **_tool(state, "fraud", "fraud", "score_transaction", tid)}
     s.update(_tool(s, "fraud_links", "fraud", "fraud_links", tid))
     f, update = _finding(s, "fraud", FRAUD_RULES, ["fraud", "fraud_links"])
+    s.update(update)
     model = s["results"].get("fraud", {}).get("decision")
     suggestion = "block" if model == "block" else ("approve" if model == "allow" else "refer")
     reasons = f.reasons if f.suggestion == suggestion else f.reasons + [
@@ -210,7 +224,7 @@ def fraud_agent(state: CaseState) -> dict:
         suggestion = "refer"
         reasons = reasons + [(f"Model allows it, but its {', '.join(hits)} was used by known "
                               f"frauds ({', '.join(map(str, hits.values()))}) (hard rule).")]
-    return {**update, "results": s["results"], "errors": s["errors"],
+    return {"llm_calls": s["llm_calls"], "results": s["results"], "errors": s["errors"],
             "ran": state["ran"] + ["fraud"],
             "findings": {**state["findings"], "fraud": {"suggestion": suggestion,
                                                         "reasons": reasons}}}
@@ -261,7 +275,8 @@ def credit_agent(state: CaseState) -> dict:
     if s.get("application"):
         s.update(_tool(s, "credit", "credit", "score_customer", {"features": s["application"]}))
     plan, update = _ask(s, CREDIT_PLAN_PROMPT.format(
-        case=_case(s), score=json.dumps(s["results"].get("credit"))), CreditPlan)
+        case=_case(s), score=json.dumps(s["results"].get("credit"))), CreditPlan,
+        CreditPlan(use_statement=bool(s.get("statement")), policy_question=""))
     s.update(update)
     has_doc_rows = len(s.get("statement") or []) > first_doc_row
     if (plan.use_statement or (has_doc_rows and s.get("requested_emi"))) and s.get("statement"):
@@ -279,7 +294,7 @@ def credit_agent(state: CaseState) -> dict:
     s.update(update)
     rec, reasons = f.suggestion, f.reasons
     band = s["results"].get("credit", {}).get("risk_band")
-    used = [t for t in ("intake", "credit", "categoriser", "policy") if t in s["errors"]]
+    used = [t for t in ("intake", "credit", "categoriser", "policy", "gemini") if t in s["errors"]]
     # Hard rules, applied after the LLM and never left to it.
     if rec == "block":
         rec = "refer"  # the credit agent cannot block; only the fraud model can
@@ -308,7 +323,7 @@ def credit_agent(state: CaseState) -> dict:
         c, update = _ask(s, CRITIC_PROMPT.format(
             policy=json.dumps(s["results"]["policy"], ensure_ascii=False),
             finding=json.dumps({"suggestion": rec, "reasons": reasons}, ensure_ascii=False)),
-            Critique)
+            Critique, Critique(supported=False, why="Gemini unavailable: policy not checked"))
         s.update(update)
         if not c.supported:
             rec, reasons = "refer", reasons + [f"Policy critic: {c.why} (hard rule: refer)."]

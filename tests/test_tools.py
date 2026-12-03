@@ -52,3 +52,13 @@ def test_reports_which_servers_exist():
     assert tools.is_built("credit")
     assert tools.params("credit").args == ["-m", "risk_agent.credit.server"]
     assert all(tools.is_built(name) for name in tools.SERVERS)
+
+
+def test_named_servers_stay_open_between_calls():
+    args = {"features": {"feature_7": 104000}}
+    tools.call_tool("credit", "score_customer", args)
+    first = tools._sessions["credit"]
+    with pytest.raises(RuntimeError, match="nope"):
+        tools.call_tool("credit", "nope", {})  # a tool error keeps the session
+    tools.call_tool("credit", "score_customer", args)
+    assert tools._sessions["credit"] is first and not first.task.done()

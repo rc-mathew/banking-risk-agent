@@ -38,6 +38,7 @@ for model in args.models:
     log = tmp / "calls.jsonl"
     env = {**os.environ, "GEN_MODEL": model, "RISK_AGENT_DB": str(tmp / "cases.db"),
            "LLM_CALL_LOG": str(log), "LLM_CACHE": "off" if args.fresh else "on",
+           "FALLBACK_MODEL": "",  # measure each model alone
            "PYTHONIOENCODING": "utf-8"}
     row, start = {"model": model}, time.time()
     for script, (label, pattern) in EVALS.items():

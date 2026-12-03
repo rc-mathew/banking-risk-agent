@@ -7,8 +7,10 @@ Three things matter on a free quota, and every LLM call in this project goes thr
    skips reading it, for a genuine rerun (fresh answers still overwrite the cache).
    LLM_CALL_LOG=<file> appends one JSON line per real (uncached) call, for counting calls.
 2. Client-side throttle: stays under the per-minute limit instead of hitting 429s.
-3. Retry with backoff on 429 / 5xx, and a clear error once the *daily* quota is gone
-   (retrying that is pointless until it resets at midnight Pacific).
+3. Retry with backoff on 429 / 5xx and network errors, and a clear error once the *daily*
+   quota is gone (retrying that is pointless until it resets at midnight Pacific).
+4. Fallback model: when GEN_MODEL still fails after the retries, or its daily quota is gone,
+   the same call goes to FALLBACK_MODEL (its own quota). The result's `model` says which ran.
 
 Groq is here only so the eval judge can be a different model from the one it grades, and so
 judge calls do not spend the Gemini daily quota. It goes through Groq's OpenAI-compatible REST
@@ -138,6 +140,17 @@ def _groq_call(model: str, prompt: str, system: str | None, temperature: float,
     )
 
 
+RETRY_CODES = (429, 500, 502, 503, 504)
+
+
+def _transient(e: Exception) -> bool:
+    """Worth another model: quota gone, overload or a network failure; not a bad request."""
+    import httpx
+
+    return isinstance(e, (DailyQuotaExhausted, httpx.TransportError)) or (
+        getattr(e, "code", None) in RETRY_CODES)
+
+
 @traceable(run_type="llm", name="llm", process_outputs=llm_outputs)
 def generate(
     prompt: str,
@@ -149,8 +162,21 @@ def generate(
     use_cache: bool = True,
     max_retries: int = 5,
 ) -> LLMResult:
-    """Generate text (or JSON matching `response_schema`, a Pydantic model) from Gemini or Groq."""
+    """Generate text (or JSON matching `response_schema`, a Pydantic model) from Gemini or Groq.
+    A transient failure of the default model moves the call to settings.fallback_model."""
     model = model or settings.gen_model
+    args = (prompt, system, temperature, response_schema, use_cache, max_retries)
+    try:
+        return _generate(model, *args)
+    except Exception as e:
+        fallback = settings.fallback_model
+        if model != settings.gen_model or not fallback or fallback == model or not _transient(e):
+            raise
+        return _generate(fallback, *args)
+
+
+def _generate(model: str, prompt: str, system: str | None, temperature: float,
+              response_schema: type | None, use_cache: bool, max_retries: int) -> LLMResult:
     # The full JSON schema, not just the class name: editing a field must not hit stale cache.
     schema_name = (
         json.dumps(response_schema.model_json_schema(), sort_keys=True) if response_schema else ""
@@ -168,6 +194,7 @@ def generate(
             _save(path, result)
         return result
 
+    import httpx
     from google.genai import errors, types
 
     config = types.GenerateContentConfig(
@@ -192,7 +219,13 @@ def generate(
                     f"Daily free-tier quota for {model} is used up; it resets at midnight "
                     "Pacific (13:30 IST). Cached results are still available."
                 ) from e
-            if e.code in (429, 500, 503) and attempt < max_retries:
+            if e.code in RETRY_CODES and attempt < max_retries:
+                time.sleep(delay)
+                delay *= 2
+                continue
+            raise
+        except httpx.TransportError:  # dropped connection, DNS, timeout
+            if attempt < max_retries:
                 time.sleep(delay)
                 delay *= 2
                 continue
