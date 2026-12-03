@@ -41,12 +41,14 @@ for model in args.models:
            "PYTHONIOENCODING": "utf-8"}
     row, start = {"model": model}, time.time()
     for script, (label, pattern) in EVALS.items():
-        out = subprocess.run([sys.executable, str(ROOT / "scripts" / script)], env=env,
-                             capture_output=True, text=True, encoding="utf-8", check=False).stdout
+        run = subprocess.run([sys.executable, str(ROOT / "scripts" / script)], env=env,
+                             capture_output=True, text=True, encoding="utf-8", check=False)
+        out = run.stdout
         found = re.findall(pattern, out)
         if not found:
             row[label] = "error"
-            print(f"{model} {script}: no summary line\n{out[-800:]}")
+            last = (run.stderr.strip().splitlines() or ["(no stderr)"])[-1]
+            print(f"{model} {script}: no summary line: {last[:300]}")
             continue
         n = found[-1]
         row[label] = f"{n[0]}/{n[1]}" + (f", recs {n[2]}/{n[3]}" if len(n) > 2 else "")
