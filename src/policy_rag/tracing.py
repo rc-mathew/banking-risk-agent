@@ -23,6 +23,8 @@ def traceable(**kwargs) -> Callable[[Callable], Callable]:
 
 def llm_outputs(result) -> dict:
     """LangSmith shows token usage for llm runs from `usage_metadata`."""
+    if result is None:  # the call raised (e.g. quota); LangSmith records the error itself
+        return {}
     return {
         "output": result.text,
         "cached": result.cached,
