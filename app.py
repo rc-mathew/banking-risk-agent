@@ -15,7 +15,7 @@ from pathlib import Path
 import streamlit as st
 
 from risk_agent import coordinator as co
-from risk_agent.examples import CASES
+from risk_agent.examples import ABOUT, CASES
 
 st.set_page_config(page_title="Risk Agent", layout="wide")
 st.title("Banking Risk Agent")
@@ -46,6 +46,24 @@ if DEMO:
             "answers were recorded from the local model, which this host cannot run. The review "
             "queue is shared by every visitor and resets when the app restarts. Synthetic data "
             "only.")
+
+with st.expander("How to use this demo", expanded=DEMO):
+    st.markdown(
+        "1. **Pick an example case** below. A note under it says what it tests and what to "
+        "expect.\n"
+        "2. **Click Run case.** The agents call the tools (credit model, fraud model, "
+        "categoriser, lending-policy search) and Gemini writes the reasons. It takes 10-60 s; "
+        "the documents case is the slowest.\n"
+        "3. **Read the result.** The coloured word is the recommendation. Reasons marked "
+        "*hard rule* come from code, which the AI cannot override. *Tool results* shows the raw "
+        "model outputs.\n"
+        "4. **Decide as the reviewer.** Approvals finish on their own; a decline, block or "
+        "referral waits for a person. Pick a decision and type a name. To overrule the agent "
+        "you must choose a reason code and say what you checked (3+ words).\n"
+        "5. **Review queue** lists every case still waiting for a decision.\n\n"
+        "All data is synthetic. Code and evaluation results: "
+        "[github.com/rc-mathew/banking-risk-agent](https://github.com/rc-mathew/banking-risk-agent)."
+    )
 
 COLOURS = {"approve": "green", "refer": "orange", "decline": "red", "block": "red"}
 
@@ -91,6 +109,7 @@ run_tab, queue_tab = st.tabs(["Run a case", f"Review queue ({len(co.pending())})
 
 with run_tab:
     name = st.selectbox("Example case", list(CASES))
+    st.caption(ABOUT.get(name, ""))
     case = dict(CASES[name])
     case.pop("case_id", None)  # a fresh id per run
     if DEMO:  # fixed examples: no personal data typed or uploaded into a public app
