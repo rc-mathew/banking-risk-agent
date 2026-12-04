@@ -30,4 +30,4 @@ for narration, direction in lines:
 
 client.RECORDED.parent.mkdir(exist_ok=True)
 client.RECORDED.write_text(json.dumps(answers, indent=1), encoding="utf-8")
-print(f"\\nWrote {len(answers)} labels to {client.RECORDED.relative_to(ROOT)}")
+print(f"\nWrote {len(answers)} labels to {client.RECORDED.relative_to(ROOT)}")
