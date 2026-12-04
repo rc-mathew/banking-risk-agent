@@ -1,0 +1,56 @@
+{
+ "NEFTCRACMETECHPVTLTDSALARYNOV|credit": {
+  "category": "Salary",
+  "merchant": "Acme Tech Pvt Ltd",
+  "channel": "NEFT",
+  "upi_type": null
+ },
+ "NACHDRHDFCBANKLTDHOMELOANEMI|debit": {
+  "category": "Loan EMI",
+  "merchant": "HDFC Bank",
+  "channel": "NACH",
+  "upi_type": null
+ },
+ "UPIDR412345678901SWIGGYYESBSWIGGYYBL|debit": {
+  "category": "Food & dining",
+  "merchant": "Swiggy",
+  "channel": "UPI",
+  "upi_type": "P2M"
+ },
+ "NEFTCRNIMBUSANALYTICSPVTLTDSALARYOCT|credit": {
+  "category": "Salary",
+  "merchant": "Nimbus Analytics Pvt Ltd",
+  "channel": "NEFT",
+  "upi_type": null
+ },
+ "NACHDRKAVERIHOUSINGFINANCEHOMELOANEMI|debit": {
+  "category": "Loan EMI",
+  "merchant": "Kaveri Housing Finance",
+  "channel": "NACH",
+  "upi_type": null
+ },
+ "UPIDR430112345678SWIGGYYESBSWIGGYYBL|debit": {
+  "category": "Food & dining",
+  "merchant": "Swiggy",
+  "channel": "UPI",
+  "upi_type": "P2M"
+ },
+ "UPIDR430198765432RENTRAVIKSBINRAVIKOKSBI|debit": {
+  "category": "Rent",
+  "merchant": null,
+  "channel": "UPI",
+  "upi_type": "P2P"
+ },
+ "ATMWDLMGROADBENGALURU|debit": {
+  "category": "Cash withdrawal",
+  "merchant": null,
+  "channel": "ATM",
+  "upi_type": null
+ },
+ "UPICR430155550000MEERAMHDFCMEERAOKHDFC|credit": {
+  "category": "Transfer in",
+  "merchant": null,
+  "channel": "UPI",
+  "upi_type": "P2P"
+ }
+}
