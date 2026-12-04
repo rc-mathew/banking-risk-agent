@@ -1,6 +1,7 @@
 # For Streamlit Community Cloud, which installs from this file. Local development uses
-# pyproject.toml (pip install -e ".[dev]").
+# pyproject.toml (pip install -e ".[dev]"). Editable here too: the code finds models/, deploy/,
+# demo/ and data/ next to src/, so it must run from this folder, not site-packages.
 # CPU-only PyTorch: the default wheel pulls several GB of CUDA libraries the demo never uses.
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch==2.15.0+cpu
-.
+-e .
