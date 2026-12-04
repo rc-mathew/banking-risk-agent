@@ -11,7 +11,7 @@ A multi-agent credit and fraud risk assistant. A LangGraph coordinator reviews l
 
 ## Demo
 
-Hosted demo (Streamlit Community Cloud, `DEMO_MODE=1`): example cases only, no uploads, 30 runs a day to protect the free Gemini quota, and the categoriser's labels recorded from the local model (`demo/categoriser_answers.json`), since the host cannot run Ollama. Four models share about 2 GB there, so the free host can run out of memory; locally, `streamlit run app.py` runs everything live. Walkthrough script: [docs/demo_script.md](docs/demo_script.md).
+**Live demo: [banking-risk-agent.streamlit.app](https://banking-risk-agent.streamlit.app)** (Streamlit Community Cloud, `DEMO_MODE=1`): example cases only, no uploads, 30 runs a day to protect the free Gemini quota, and the categoriser's labels recorded from the local model (`demo/categoriser_answers.json`), since the host cannot run Ollama. Four models share about 2 GB there, so the free host can run out of memory; locally, `streamlit run app.py` runs everything live. Walkthrough script: [docs/demo_script.md](docs/demo_script.md).
 
 ## Results
 
