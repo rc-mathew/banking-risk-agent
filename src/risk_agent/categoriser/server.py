@@ -7,6 +7,9 @@ Needs Ollama running locally with the `upi-categoriser` model (about 1.5 GB of R
 
 from __future__ import annotations
 
+import json
+import os
+
 from mcp.server.mcpserver import MCPServer
 
 from . import client
@@ -30,6 +33,8 @@ server = MCPServer(
 def categorise_transactions(transactions: list[TransactionInput]) -> dict:
     """Label each statement line. Returns one row per input, in order: the label, or an error
     if the model's output stayed invalid after one retry. At most 50 lines per call."""
+    if os.getenv("DEMO_MODE"):
+        return _recorded(transactions)
     rows = []
     for t in transactions[:MAX_ROWS]:
         try:
@@ -39,6 +44,16 @@ def categorise_transactions(transactions: list[TransactionInput]) -> dict:
                              f"with the {client.MODEL} model?"}
         rows.append(label.model_dump(mode="json") if label
                     else {"error": "model output invalid after retry"})
+    return {"rows": rows, "truncated": len(transactions) > MAX_ROWS}
+
+
+
+def _recorded(transactions: list[TransactionInput]) -> dict:
+    """Hosted demo: the local model's recorded labels for the example statements."""
+    answers = json.loads(client.RECORDED.read_text(encoding="utf-8"))
+    rows = [answers.get(client.key(t.narration, t.direction.value),
+                        {"error": "demo mode: no recorded label for this line"})
+            for t in transactions[:MAX_ROWS]]
     return {"rows": rows, "truncated": len(transactions) > MAX_ROWS}
 
 

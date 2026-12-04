@@ -1,9 +1,14 @@
 """Risk Agent UI: run a case, see why the agent recommends what it does, and decide reviews.
 
 Run:  streamlit run app.py   (from the repo root, with .env set up as for the scripts)
+
+DEMO_MODE=1 (the hosted demo): example cases only, no uploads, a daily cap on runs to protect
+the free Gemini quota, and the categoriser's recorded answers instead of Ollama.
 """
 
+import datetime
 import json
+import os
 import tempfile
 from pathlib import Path
 
@@ -16,6 +21,31 @@ st.set_page_config(page_title="Risk Agent", layout="wide")
 st.title("Banking Risk Agent")
 st.caption("Fraud and credit sub-agents over MCP tools. Hard rules have the last word; "
            "declines, blocks and referrals wait for a human.")
+
+DEMO = bool(os.getenv("DEMO_MODE"))
+MAX_RUNS = int(os.getenv("DEMO_MAX_RUNS", "30"))
+RUNS = Path("data/demo_runs.json")  # {"date": ..., "runs": n}; resets at midnight UTC
+
+
+def runs_today() -> int:
+    try:
+        saved = json.loads(RUNS.read_text())
+    except (OSError, ValueError):
+        return 0
+    return saved["runs"] if saved.get("date") == str(datetime.datetime.now(datetime.UTC).date()) else 0
+
+
+def count_run() -> None:
+    RUNS.parent.mkdir(exist_ok=True)
+    RUNS.write_text(json.dumps({"date": str(datetime.datetime.now(datetime.UTC).date()), "runs": runs_today() + 1}))
+
+
+if DEMO:
+    st.info(f"Live demo on free tiers: example cases only, {MAX_RUNS} runs a day "
+            f"({max(MAX_RUNS - runs_today(), 0)} left today). The transaction categoriser's "
+            "answers were recorded from the local model, which this host cannot run. The review "
+            "queue is shared by every visitor and resets when the app restarts. Synthetic data "
+            "only.")
 
 COLOURS = {"approve": "green", "refer": "orange", "decline": "red", "block": "red"}
 
@@ -63,10 +93,18 @@ with run_tab:
     name = st.selectbox("Example case", list(CASES))
     case = dict(CASES[name])
     case.pop("case_id", None)  # a fresh id per run
-    text = st.text_area("Case (JSON; edit freely)", json.dumps(case, indent=2), height=260)
-    uploads = st.file_uploader("Add payslips or statements (PNG, JPG or PDF)",
-                               type=["png", "jpg", "jpeg", "pdf"], accept_multiple_files=True)
+    if DEMO:  # fixed examples: no personal data typed or uploaded into a public app
+        text, uploads = json.dumps(case, indent=2), []
+        st.code(text, language="json")
+    else:
+        text = st.text_area("Case (JSON; edit freely)", json.dumps(case, indent=2), height=260)
+        uploads = st.file_uploader("Add payslips or statements (PNG, JPG or PDF)",
+                                   type=["png", "jpg", "jpeg", "pdf"], accept_multiple_files=True)
     if st.button("Run case", type="primary"):
+        if DEMO and runs_today() >= MAX_RUNS:
+            st.warning("Today's demo runs are used up. Come back tomorrow, or run it locally "
+                       "(see the README).")
+            st.stop()
         try:
             case = json.loads(text)
         except json.JSONDecodeError as e:
@@ -79,6 +117,8 @@ with run_tab:
             case["documents"] = case.get("documents", []) + [str(folder / f.name) for f in uploads]
         with st.spinner("Agents at work (tools, then Gemini)..."):
             st.session_state["last"] = co.run(case)
+        if DEMO:
+            count_run()
     if out := st.session_state.get("last"):
         show(out)
         if "review_packet" in out:

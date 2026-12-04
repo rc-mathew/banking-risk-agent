@@ -7,12 +7,21 @@ sent back once with the validation error, and a few cheap rules clean up valid-b
 import json
 import re
 import urllib.request
+from pathlib import Path
 
 from .prompt import chat
 from .schema import Channel, TransactionLabel
 
 URL = "http://localhost:11434/api/chat"
 MODEL = "upi-categoriser"
+# Labels the local model gave for the demo's statement lines (scripts/record_categoriser.py).
+# The hosted demo has no Ollama, so it replays these (DEMO_MODE=1).
+RECORDED = Path(__file__).resolve().parents[3] / "demo" / "categoriser_answers.json"
+
+
+def key(narration: str, direction: str) -> str:
+    """Spacing and case vary between OCR runs; letters and digits do not."""
+    return re.sub(r"[^A-Z0-9]", "", narration.upper()) + "|" + direction
 
 
 def ask(messages):
