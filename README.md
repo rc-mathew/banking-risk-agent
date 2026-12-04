@@ -1,5 +1,16 @@
 # banking-risk-agent
 
+[![Live demo](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://banking-risk-agent.streamlit.app)
+[![CI](https://github.com/rc-mathew/banking-risk-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/rc-mathew/banking-risk-agent/actions/workflows/ci.yml)
+[![Evals](https://github.com/rc-mathew/banking-risk-agent/actions/workflows/evals.yml/badge.svg)](https://github.com/rc-mathew/banking-risk-agent/actions/workflows/evals.yml)
+![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-multi--agent-1C3C3C)
+![MCP](https://img.shields.io/badge/MCP-4%20tool%20servers-6E56CF)
+![Gemini](https://img.shields.io/badge/Gemini-free%20tier-8E75B2?logo=googlegemini&logoColor=white)
+![Injection attacks blocked](https://img.shields.io/badge/injection%20attacks%20blocked-8%2F8-2EA44F)
+![PII leaks](https://img.shields.io/badge/PII%20leaks%20to%20LLM-0%2F7-2EA44F)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A multi-agent credit and fraud risk assistant. A LangGraph coordinator reviews loan applications and transactions by calling four models built in earlier projects, each served as an MCP tool:
 
 | Tool server | Model | Copied from | Status |
